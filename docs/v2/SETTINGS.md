@@ -9,7 +9,7 @@
 {
   "version": 2,
   "boundaryProfile": "default",
-  "isolation": "off",
+  "isolation": "on",
   "context": {
     "window": 272000,
     "compactPercent": 90
@@ -25,7 +25,7 @@
 | --- | --- | --- |
 | `version` | 정수 `2` | 파일이 있으면 필수 |
 | `boundaryProfile` | `default`, `strict` | `default` |
-| `isolation` | `off`, `on` | `off` |
+| `isolation` | `on`, `off`. `off`를 명시하면 모델 세션을 시작하지 않는다([격리 모드](#격리-모드-v0614)) | `on` |
 | `context` | 두 키가 모두 필요하다. `window`는 100,000~872,000 사이의 정수, `compactPercent`는 1 이상의 정수다. 90을 넘으면 실행값을 90으로 제한한다 | 272,000과 90 |
 | `classifier` | 정확한 backend `model` ID와 `effort`가 모두 필요하다. 허용 effort는 `low`, `medium`, `high`, `xhigh`, `max`다 | `gpt-6.1-terra/low` |
 
@@ -306,16 +306,75 @@ doctor는 추론이나 계정 목록의 실시간 조회를 실행하지 않는�
 
 ## 격리 모드 (v0.6.14)
 
-`isolation: "on"`은 Clauduct가 띄우는 native가 **저장된 Claude 로그인과 계정에 묶여 Anthropic에 보내는 부수 요청**(telemetry, feature flag
-조회, 계정 조회, 시작 때의 quota 확인)을 줄이는 선택 기능이다([#379](https://github.com/wotjr1649/Clauduct/issues/379)). 사용자의 커스터마이즈를
-숨기지 않는다. 떼어 내는 것은 (1) 로그인과 계정 정보, (2) supervisor와 실행 중 상태 둘뿐이다. 기본(`off`)은 기존 실행 경로를 사용한다.
-격리를 사용한 뒤에는 격리 모드에서 실행 중인 세션에 대한 `--resume`을 기본 모드에서도 거부한다.
+**v0.6.19부터 격리가 기본이다.** `isolation` 키가 없거나 설정 파일이 없으면 `on`이다. 격리는 Clauduct가 띄우는 native가
+**저장된 Claude 로그인과 계정에 묶여 Anthropic에 보내는 부수 요청**(telemetry, feature flag 조회, 계정 조회, 시작 때의 quota 확인)을
+줄이는 로그인 분리 장치다([#379](https://github.com/wotjr1649/Clauduct/issues/379)). 사용자의 커스터마이즈를 숨기지 않는다. 떼어 내는 것은
+(1) 로그인과 계정 정보, (2) 실행 중 상태 둘뿐이다.
 
-켜면 모든 Clauduct 실행(foreground·`--bg`·`attach`·`agents`·`respawn`·`stop`·`rm`·`logs`)이 native에
-`CLAUDE_CONFIG_DIR=<전용 폴더>`와 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`·`DISABLE_TELEMETRY=1`·`DISABLE_ERROR_REPORTING=1`을
-강제한다(사용자의 셸 값보다 우선). 전용 폴더는 `~\.clauduct\isolated\claude`이고 지우기 전까지 남는다. native는 설정 폴더마다 자기 supervisor를
-따로 띄우므로 격리 job은 별도 supervisor 하나를 공유한다. Clauduct는 그 supervisor를 자동으로 끝내지 않는다.
-[Agent View 상태 저장 위치](https://code.claude.com/docs/en/agent-view#where-state-is-stored)
+모든 모델 세션(전경·`-p`·`--resume`·`--continue`)은 native에 `CLAUDE_CONFIG_DIR=<전용 폴더>`와
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`·`DISABLE_TELEMETRY=1`·`DISABLE_ERROR_REPORTING=1`을 강제한다(사용자의 셸 값보다 우선).
+전용 폴더는 `~\.clauduct\isolated\claude`이고 지우기 전까지 남는다. 이 값들은 위생이며 **목적지 보장이 아니다**: native의 설정 `env`나 managed 정책이
+`NONESSENTIAL`을 빈 문자열로 해제할 수 있다([COMPATIBILITY](COMPATIBILITY.md#격리-기본값-v0619)).
+
+### 명시한 `off`와 닫힌 예외 (v0.6.19)
+
+`"isolation": "off"`를 명시하면 모델 세션을 시작하는 모든 진입이 native·gateway·모델 목록보다 앞에서
+`MODEL_SESSION_REQUIRES_ISOLATION`으로 거부된다. 자동으로 파일을 고치지 않는다. 키를 지우거나 `"on"`으로 바꾼다.
+이 이름을 쓰던 이전 문서의 설정 예(`"isolation": "off"`)를 복사한 파일도 같다. 예외는 아래 목록뿐이며 넓히지 않는다.
+
+| 예외 | 이유 |
+|---|---|
+| `--help`·`-h`·`--version`·`-v` | 모델 세션이 아니다 |
+| 첫 인자가 `stop`·`rm`·`logs`, `clauduct --background-stop <id>` | 이전 버전이 만든 job과 resident를 정리한다. supervisor를 만들지 않는다 |
+| 저장된 resident의 복원(`Regenerate`) | native를 새로 띄우지 않는다. 이미 떠 있는 legacy job의 gateway를 유지한다 |
+| `--update`·`--usage`·`--uninstall`·`--dev …` | 런처 자신의 명령이다 |
+
+`mcp`·`plugin`·`doctor`·`update` 같은 native 하위 명령과 프롬프트 안의 `rm`·`-p stop`은 예외가 아니다.
+
+### background와 Agent View는 모든 모드에서 제공하지 않는다 (v0.6.19)
+
+`--bg`·`--background`와 첫 위치 인자 `agents`·`attach`·`respawn`·`daemon`은 어떤 설정에서도
+`BACKGROUND_UNSUPPORTED`로 거부된다(설정으로 켤 수 없다). 모델 세션의 native는 OS 환경에 `CLAUDE_CODE_DISABLE_AGENT_VIEW=1`을 받으므로
+`/background`·`←`·Agent View도 열리지 않는다. 이유: spare 프로세스는 supervisor에 client가 붙을 때 만들어지고, 그 보호는
+`NONESSENTIAL` 같은 환경 값에 달려 있는데 managed·user·project·local 설정이 그 값을 해제할 수 있다. 런처가 이를 고정할 수단이 없다.
+명령처럼 보이는 프롬프트(`-p agents`, 옵션 값)는 거부하지 않는다.
+
+시작 전에 추가로 거부한다(값은 출력하지 않는다):
+
+| 거부 | 범주 |
+|---|---|
+| user(격리가 만든 원본 폴더)·project·local `settings.json`의 `env.CLAUDE_CODE_DISABLE_AGENT_VIEW`가 문자열 `"1"`이 아님(대소문자 철자·BOM 포함, `--setting-sources`가 뺀 출처는 읽지 않는다) 또는 읽을 수 없음, `--settings`의 같은 값 | `AGENT_VIEW_SETTINGS_REFUSED` · `SETTINGS_CONFLICT` |
+| managed 정책의 `CLAUDE_CODE_DISABLE_AGENT_VIEW`가 `"1"`이 아니거나 `disableAgentView: false` | `AGENT_VIEW_MANAGED_OVERRIDE_REFUSED` |
+| 전용 폴더에 살아 있거나 확인할 수 없는 native supervisor(`daemon.lock`: 읽기 오류·깨진 JSON·`pid` 누락·`procStartFt` 형식 오류·접근 거부·시작 시각 불일치) | `ISOLATION_SUPERVISOR_PRESENT` · `ISOLATION_SUPERVISOR_UNVERIFIED` |
+
+supervisor 거부는 자동으로 프로세스를 끝내지 않는다. 그 폴더의 job을 `clauduct stop <id>`·`clauduct rm <id>`로 정리하면 job과 attach된 client가 모두 끝난 뒤
+supervisor가 약 5초 뒤 스스로 종료한다. native를 직접 실행해 `claude daemon stop --any`로 관리하는 것은 `CLAUDE_CODE_DISABLE_AGENT_VIEW`를 끄는 설정·managed 정책과
+상속된 환경 값을 먼저 해결한 뒤에만 동작한다(native는 AV가 꺼진 동안 `stop`·`rm`·`logs`·`attach`·`respawn`을 거부한다).
+
+### 첫 실행과 마이그레이션 (v0.6.19)
+
+| 상황 | 동작 |
+|---|---|
+| 설정 파일이 없거나 `isolation` 키가 없는 v2 | 업그레이드 후 첫 실행이 격리로 시작한다. 전용 폴더를 만들고 사용자 폴더에 **빈 공유 폴더**를 만들 수 있다. 첫 실행에 한 번 알림을 낸다(`~/.clauduct/notices/isolation-default-v1`; 표식을 만들 수 없으면 매번 낸다) |
+| 모델·effort 등 설정, transcript·이력·skills·plugins·MCP 정의 | 공유 또는 파생으로 이어진다 |
+| OAuth가 필요한 원격 MCP, 플러그인의 민감 설정값 | 격리 세션에서 다시 인증·입력한다 |
+| native 자동 업데이트·release notes·marketplace 갱신·feature flag 조회 | 꺼진다(NONESSENTIAL) |
+| `"isolation": "off"`가 이미 있는 파일 | 모델 세션을 거부한다. 키를 지우거나 `"on"`으로 바꾼다 |
+| 이전 버전이 만든 background job·resident | 그대로 둔다. 정리는 `clauduct stop|rm|logs <id>`(아래 규칙). `attach`·`agents`는 거부한다 |
+| 이전 버전(v0.6.14~0.6.18)의 격리 supervisor·job이 전용 폴더에 남아 있음 | 첫 모델 세션이 `ISOLATION_SUPERVISOR_PRESENT`로 거부된다. 위 순서로 먼저 정리한다 |
+
+### 남는 한계
+
+- **R-A(시작 후, 지원 밖 직접 조작)**: Clauduct 세션이 시작된 뒤 (1) 사용자가 `CLAUDE_CONFIG_DIR=<전용 폴더>`(또는 그 환경 상속)로 native를 **직접 실행**해 supervisor를 만들거나,
+  (2) **전용 폴더의 `settings.json`을 실행 중 직접 편집**해 `CLAUDE_CODE_DISABLE_AGENT_VIEW`를 `"1"` 밖으로 바꾸면 막지 못한다. 그 직접 실행·편집에 Clauduct는 보호 환경(`AV=1`,
+  `NONESSENTIAL=1`)을 강제하거나 검증하지 않는다. 직접 실행 native가 보호 값 없이 시작했거나 그 값이 무효화됐다면 그 supervisor의 spare가 연결하는 데 추가 `NONESSENTIAL` 해제가 필요 없다.
+  전용 폴더의 직접 실행은 지원·보장하지 않는 범위다.
+- **R-B(시작 후 managed 정책 변경, HKCU 포함)**: 정책이 `CLAUDE_CODE_DISABLE_AGENT_VIEW`를 `"1"` 밖으로 바꾸면 Agent View가 다시 켜질 수 있다(실측으로 재현된 값은 managed env `"0"`뿐이고 시작 후 변경 자체는 측정하지 않았다).
+  시작 때 거부하고, 실행 중에는 routing monitor의 체크포인트(주기 2초, 최대 지연이 아님)에서 다시 읽어 **읽힌 충돌이 있으면 그 전경 세션을 즉시 종료**한다. 이것은 **검출이며 보장이 아니다**:
+  검출 전 노출이 있을 수 있고, 이미 분리되어 뜬 daemon·worker·spare는 종료되지 않고 남을 수 있다.
+- 전용 폴더에 `.credentials.json`을 복사·링크하지 않는다는 것이 제품 불변식이다. "token이 없다"는 별도 측정(credential-free 격리 config)의 조건에만 인용한다.
+
+이 둘은 소유자가 알려진 제한으로 수용했다.
 
 | 사용자 폴더(`~\.claude` 또는 `CLAUDE_CONFIG_DIR`)의 항목 | 격리에서 |
 |---|---|
@@ -335,10 +394,10 @@ doctor는 추론이나 계정 목록의 실시간 조회를 실행하지 않는�
   전용 폴더에서 공유 이름이 이미 다른 용도로 쓰이고 있으면 `ISOLATION_LINK_CONFLICT`로 거부한다.
   [스킬 동기화 설정](https://code.claude.com/docs/en/settings-reference#syncclaudeaiskills)
 - 이전 빌드의 전용 `plugins` junction은 사용자 폴더의 `plugins`를 가리킬 때 링크만 제거한다. `ISOLATION_PLUGIN_MIGRATION_BUSY`가 나오면
-  `CLAUDE_CONFIG_DIR`을 오류에 나온 전용 폴더로 설정하고 `claude daemon stop --any`를 실행한 뒤 다시 시작한다.
+  `CLAUDE_CONFIG_DIR`을 오류에 나온 전용 폴더로 설정한 native에서 `claude daemon stop --any`를 실행한 뒤 다시 시작한다(Agent View를 끄는 설정·정책과 상속된 `CLAUDE_CODE_DISABLE_AGENT_VIEW` 값을 먼저 해결한 경우에만 동작한다).
   전용 `plugins` 경로가 다른 대상을 가리키거나 별도 데이터가 들어 있으면 `ISOLATION_LINK_CONFLICT`로 시작을 거부한다.
 - 격리 모드는 플러그인 루트 변수를 파생 `settings.json`에서 제거하고 launch 환경과 세션에 같은 루트를 전달한다. 다른 루트를 지정한
-  `--settings` 또는 관리 설정은 격리 시작을 거부한다. 캐시 루트를 바꿀 때는 기존 격리 supervisor를 종료한 뒤 새 세션을 시작한다.
+  `--settings` 또는 관리 설정은 격리 시작을 거부한다. 캐시 루트를 바꿀 때는 전용 폴더에 supervisor가 남아 있지 않아야 새 세션이 시작된다.
 - 두 모드가 같은 플러그인 루트를 사용하면 설치 목록을 공유한다. 사용자 범위 플러그인의 활성화 상태는 원본 `settings.json`에서 관리한다. 같은 프로젝트에서 두 모드가 범위를
   공유하려면 프로젝트 또는 로컬 범위로 설치한다.
 - **전용 폴더를 직접 지우지 않는다.** junction을 따라가는 도구는 사용자 자산을 지울 수 있다. `clauduct --dev --isolation-reset`(`--yes`)가 링크를 먼저
@@ -355,7 +414,7 @@ doctor는 추론이나 계정 목록의 실시간 조회를 실행하지 않는�
 - 두 모드는 대화 이력을 공유한다. Clauduct에서 재개하려면 저장된 Clauduct 프로필이 있는 세션 UUID를 `--resume <UUID>`로 지정한다.
   프로필이 없으면 `SESSION_PROFILE_MISSING`으로, 대상이 확인되지 않는 `--continue`는 `SESSION_RESUME_UUID_REQUIRED`로 거부한다.
   다른 모드의 supervisor에서 **실행 중인** job은 `RESUME_RUNNING_IN_OTHER_MODE`로 거부한다. 실행 중 `/resume`은 [세션 pair 규칙](#현재-세션의-선택과-저장)을 따른다.
-- 다른 모드의 `agents` 목록에는 이 job이 보이지 않는다. `--bg` 안내문이 `clauduct agents`를 가리킨다.
+- 이전 버전이 만든 job은 `agents`·`attach`로 열 수 없다(`BACKGROUND_UNSUPPORTED`). 정리는 `stop`·`rm`·`logs`뿐이다.
 - NONESSENTIAL의 부작용: native auto-update, `/feedback`, release notes, PR 상태 배지, fast mode 등 availability 확인, plugin `command` source의 background 실행,
   marketplace 자동 갱신, **feature flag 조회**(Remote Control 등 flag 의존 기능, claude.ai 계정 plugin·skill 동기화)가 꺼진다.
 - OAuth가 필요한 원격 MCP 서버는 격리 세션의 `/mcp`에서 서버별로 한 번 인증한다. 플러그인의 민감한 설정값도 격리에서 다시 입력해야 할 수 있다.
@@ -364,16 +423,28 @@ doctor는 추론이나 계정 목록의 실시간 조회를 실행하지 않는�
   `clauduct --dev --isolation-reset`(`--yes`)을 실행한다. 이 명령은 전용 작업과 파생 파일도 지운다.
 - 켜진 세션은 시작 때 `clauduct: isolation on: …`을 stderr에 한 줄 내고, 종료 줄에 `isolation=on`, status의 `session.isolation`에 이름·개수를 남긴다.
   `clauduct --dev --doctor`가 모드·폴더·공유 상태·supervisor를 보여 준다.
-- `isolation`을 생략하면 `off`를 사용한다.
+- `isolation`을 생략하면 `on`을 사용한다. 명시한 `off`는 모델 세션을 거부한다.
 
 - MCP 서버 정의는 전용 `.claude.json`으로 미러링된다. 비밀값은 지원되는 필드에서 `${VAR}`로 확장하거나 HTTP 헤더를 `headersHelper`에서 가져온다.
   MCP 정의에 평문 비밀을 넣으면 전용 `.claude.json`에도 평문 복제본이 생긴다. 미러링되는 `settings.json`의 `env`와 hook에 평문 비밀을 넣으면
   전용 `settings.json`에도 복제된다. 비밀은 실행 환경에서 제공하고, 지원되는 곳에서 환경 변수로 참조한다.
   Windows에서는 폴더의 상속 ACL이 파일 접근을 제어한다. `--isolation-reset`이 복제본을 지운다.
   [MCP 변수 확장](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json) · [MCP 동적 헤더](https://code.claude.com/docs/en/mcp#use-dynamic-headers-for-custom-authentication)
-- `rm`·`stop`·`logs`는 `~/.clauduct/settings.json`이 없으면 기본 모드를 사용한다. 파일이 있으면 유효한 v2 설정이어야 한다. 접근 오류, 깨진 JSON, 객체가 아닌 값, 중복 키,
-  잘못된 설정값, 1 MiB 초과 등으로 검증에 실패하면 `ISOLATION_MODE_UNREADABLE`로 거부한다. `isolation`을 `off`로 바꾼 뒤 격리 job을 정리하려면 잠시
-  `on`으로 되돌리고 `clauduct stop <id>` 또는 `clauduct rm <id>`를 실행한 뒤 다시 `off`로 바꾼다.
+- `rm`·`stop`·`logs <id>`는 `~/.clauduct/settings.json`이 없으면 격리 모드(전용 폴더)를 사용한다. 파일이 있으면 유효한 v2 설정이어야 한다. 접근 오류, 깨진 JSON, 객체가 아닌 값, 중복 키,
+  잘못된 설정값, 1 MiB 초과 등으로 검증에 실패하면 `ISOLATION_MODE_UNREADABLE`로 거부한다.
+- **legacy job 선택**: 명령 뒤 위치 인자가 정확히 하나이고 8자리 job id(`^[a-f0-9]{8}$`)이면, `~/.clauduct/residents`의 기록(`Job` 또는 `Jobs`)을 읽기 전용으로 나열해 그 job이 어느 설정 폴더에 있는지 정한다
+  (회수·삭제 sweep은 하지 않는다). 기록의 `Config`에서 `jobs\<id>\state.json`을 읽어 job의 link(`respawnFlags`의 `apiKeyHelper`)가 기록과 같고, 주 job이면 session도 같을 때만 대상으로 인정한다.
+  같은 (폴더, job)을 가리키는 여러 기록은 하나다. 그 폴더로 native를 실행하며(`CLAUDE_CONFIG_DIR`을 그 폴더로, 전용 폴더이면 격리 환경으로) 호출자 셸의 값은 쓰지 않는다. 설정이 `off`여도 이 규칙으로 이전 default job을 정리할 수 있다.
+
+  | 상태 | 결과 |
+  |---|---|
+  | 읽거나 확인할 수 없는 기록·state·현재 폴더의 state·`residents` 열거(링크·비정규 파일·`Lstat` 실패 포함, 이름이 `<32 hex>.json`인 항목), `Config`가 빈 matching 기록 | `CONTROL_TARGET_UNVERIFIED`: native를 실행하기 전에 거부, 유효한 후보 수와 무관 |
+  | 신원이 충돌하는 기록(link·session 불일치), 또는 서로 다른 폴더에 확인된 후보가 둘 이상, 또는 확인된 후보가 현재 폴더가 아닌데 현재 폴더에도 같은 id가 있음 | `CONTROL_TARGET_AMBIGUOUS` |
+  | 확인된 후보가 정확히 하나 | 그 폴더로 실행 |
+  | 기록은 있으나 그 job이 확실히 없음(stale), 또는 기록 없음 | 현재 모드의 폴더로 실행. stale 기록은 이 명령이 지우지 않는다 |
+
+  native가 Agent View 끔 때문에 `stop`·`rm`·`logs`를 거부하면(상속된 `CLAUDE_CODE_DISABLE_AGENT_VIEW`는 이 명령의 환경에서 제거된다) 그 출력과 종료 코드가 그대로 전달된다. 설정이나 managed 정책이 Agent View를 끄는 경우
+  native를 직접 실행하는 관리는 그 설정·정책과 상속된 환경 값을 먼저 해결한 뒤에만 동작한다.
 - 격리 마커가 손상돼도 기본 모드의 `--resume`은 전용 폴더에서 실행 중인 job을 확인한다. 전용 폴더 초기화에서 마커를 읽을 수 없으면 `ISOLATION_MARKER_UNREADABLE`로 거부한다.
 - 전용 `.claude.json`을 읽지 못하면(잠김·파일 아님·8 MiB 초과) 새로 만들어 덮어쓰지 않고 `ISOLATION_DEDICATED_CONFIG_UNREADABLE`로 시작을 거부한다.
   전용 `CLAUDE.md`를 읽지 못해도 기존 내용을 보존하고 `ISOLATION_DEDICATED_FILE_UNREADABLE`로 시작을 거부한다.

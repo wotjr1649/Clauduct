@@ -326,7 +326,7 @@ doctor는 추론이나 계정 목록의 실시간 조회를 실행하지 않는�
 |---|---|
 | `--help`·`-h`·`--version`·`-v` | 모델 세션이 아니다 |
 | 첫 인자가 `stop`·`rm`·`logs`, `clauduct --background-stop <id>` | 이전 버전이 만든 job과 resident를 정리한다. supervisor를 만들지 않는다 |
-| 저장된 resident의 복원(`Regenerate`) | native를 새로 띄우지 않는다. 이미 떠 있는 legacy job의 gateway를 유지한다 |
+| 저장된 resident의 복원(`Regenerate`) | native를 새로 띄우지 않는다. 이미 떠 있는 legacy job의 gateway를 유지한다. 같은 port에서 다시 수신하고 worker를 유지하지만, 세션 재등록(다음 prompt hook)이 오기 전까지 그 세션의 모델 요청은 `SESSION_PROFILE_UNVERIFIED`로 거부되고 복원 시점에 진행 중이던 turn은 실패한다. 진행 중 turn의 서비스는 보장하지 않으며 다음 prompt 뒤 회복은 증명하지 않았다 |
 | `--update`·`--usage`·`--uninstall`·`--dev …` | 런처 자신의 명령이다 |
 
 `mcp`·`plugin`·`doctor`·`update` 같은 native 하위 명령과 프롬프트 안의 `rm`·`-p stop`은 예외가 아니다.

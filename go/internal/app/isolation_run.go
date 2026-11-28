@@ -216,7 +216,7 @@ func isolationSourceOf(facts *IsolationFacts) string {
 type errResumeRunningElsewhere struct{ Session, Job, Mode string }
 
 func (e errResumeRunningElsewhere) Error() string {
-	return fmt.Sprintf("RESUME_RUNNING_IN_OTHER_MODE: session %s is running as job %s in the %s mode; open it there (clauduct attach %s) or stop it first. A stopped session can be resumed from either mode", e.Session, e.Job, e.Mode, e.Job)
+	return fmt.Sprintf("RESUME_RUNNING_IN_OTHER_MODE: session %s is running as job %s in the %s mode; end that job with clauduct stop %s, then resume the session by its explicit UUID (--resume %s) in isolation mode. Nothing was started", e.Session, e.Job, e.Mode, e.Job, e.Session)
 }
 
 // resumeGuard refuses --resume <session> while a job of the other mode is running that session

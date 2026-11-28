@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"syscall"
@@ -38,6 +39,12 @@ func (m *routingMonitor) check(gw *gateway.Gateway, policy func() ([]policyDocum
 	err := managedRouting(docs, readErr)
 	if err == nil && m.agentViewOff {
 		if err = managedAgentViewOverride(docs); err != nil && errors.Is(err, ErrAgentViewManagedOverride) {
+			var override agentViewOverrideError
+			if errors.As(err, &override) {
+				// Said at run time: the session was running when the policy changed, so this is no start refusal. Only this
+				// foreground session ends; a supervisor, worker or spare that was already started is not ended by it.
+				return "managed_agent_view_override", fmt.Sprintf("machine managed settings (%s, key %s) turned Agent View back on after this session started; a background supervisor, worker or spare that is already running is not ended by this", override.Source, override.Key)
+			}
 			reason = "managed_agent_view_override"
 		}
 	}

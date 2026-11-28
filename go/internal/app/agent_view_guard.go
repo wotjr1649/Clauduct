@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,8 +78,12 @@ func agentViewKeptOff(raw []byte) bool {
 			return false
 		}
 	}
-	_, err = dec.Token() // the closing brace
-	return err == nil
+	if _, err = dec.Token(); err != nil { // the closing brace
+		return false
+	}
+	// Nothing may follow the one object: trailing bytes or a second value make the file something else than a settings object.
+	_, err = dec.Token()
+	return errors.Is(err, io.EOF)
 }
 
 func envKeepsAgentViewOff(raw json.RawMessage) bool {

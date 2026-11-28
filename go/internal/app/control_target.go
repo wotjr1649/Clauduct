@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/wotjr1649/Clauduct/go/internal/wire"
 )
 
 // Which configuration folder does `clauduct stop|rm|logs <id>` act on? The current mode's, unless a
@@ -57,6 +59,12 @@ func controlOperand(args []string) (string, bool) {
 	return "", false
 }
 
+// jobStateIsObject is the repository's own object reader (the one nativeJobLink uses) applied to a state document.
+func jobStateIsObject(raw []byte) bool {
+	_, err := wire.Fields(raw, nil)
+	return err == nil
+}
+
 // controlJobStateAt reads job's state in config: absent only when the job is provably gone, unknown
 // when it could not be read or is not a JSON document.
 func controlJobStateAt(config, job string) ([]byte, stateStatus) {
@@ -70,9 +78,10 @@ func controlJobStateAt(config, job string) ([]byte, stateStatus) {
 			raw, readErr := readNativeJobState(root, filepath.Join(job, "state.json"))
 			root.Close()
 			switch {
-			case readErr == nil && json.Valid(raw):
+			case readErr == nil && jobStateIsObject(raw):
 				return raw, statePresent
 			case readErr == nil:
+				// Valid JSON that is not an object (null, [], a string) is not a job state either.
 				return nil, stateUnknown
 			case errors.Is(readErr, os.ErrNotExist) && jobGone(config, job):
 				return nil, stateAbsent

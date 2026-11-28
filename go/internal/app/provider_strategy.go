@@ -206,15 +206,32 @@ func managedAgentViewOverride(docs []policyDocument) error {
 			return fmt.Errorf("%w: %s is not a settings object", errPolicyUnreadable, doc.Source)
 		}
 		if fields.DisableAgentView != nil && !*fields.DisableAgentView {
-			return fmt.Errorf("%w: %s sets disableAgentView false", ErrAgentViewManagedOverride, doc.Source)
+			return agentViewOverrideError{doc.Source, "disableAgentView"}
 		}
 		for name, value := range fields.Env {
 			if strings.EqualFold(name, agentViewOff) && value != "1" {
-				return fmt.Errorf("%w: %s sets %s", ErrAgentViewManagedOverride, doc.Source, agentViewOff)
+				return agentViewOverrideError{doc.Source, agentViewOff}
 			}
 		}
 	}
 	return nil
+}
+
+// ErrManagedAgentViewOverrideDetected ends a running session whose machine policy turned Agent View back on.
+var ErrManagedAgentViewOverrideDetected = errors.New("MANAGED_AGENT_VIEW_OVERRIDE_DETECTED")
+
+// agentViewOverrideError names the policy source and the key that turn Agent View back on, never the value. It is
+// an ErrAgentViewManagedOverride; the start-time message keeps its text, and the session monitor builds its own
+// from the fields.
+type agentViewOverrideError struct{ Source, Key string }
+
+func (e agentViewOverrideError) Is(target error) bool { return target == ErrAgentViewManagedOverride }
+
+func (e agentViewOverrideError) Error() string {
+	if e.Key == "disableAgentView" {
+		return fmt.Sprintf("%v: %s sets disableAgentView false", ErrAgentViewManagedOverride, e.Source)
+	}
+	return fmt.Sprintf("%v: %s sets %s", ErrAgentViewManagedOverride, e.Source, e.Key)
 }
 
 // ErrAgentViewManagedOverride refuses a strategy launch whose machine policy turns agent view on.

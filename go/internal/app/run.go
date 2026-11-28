@@ -332,6 +332,13 @@ func Run(ctx context.Context, o Options) (result Result, err error) {
 		if err := userKeepsAgentViewOff(userSettings); err != nil {
 			return Result{}, err
 		}
+		// --managed-settings is native's parent policy and outranks the environment too: its last document is read like
+		// a machine policy source (separate and = forms; the option parse is checkParentRouting's, boundaries included).
+		if raw, set := optionValue(forward, "--managed-settings"); set && !information {
+			if err := managedAgentViewOverride([]policyDocument{{Source: "--managed-settings", JSON: raw}}); err != nil {
+				return Result{}, err
+			}
+		}
 		if o.Settings == nil && !information {
 			agentViewSource := roleConfig
 			if agentViewSource == "" {
@@ -1017,7 +1024,7 @@ func Run(ctx context.Context, o Options) (result Result, err error) {
 	}
 	// A hook that blocked the prompt may have ended a short session before the next checkpoint
 	// saw its report; the report still decides how the session ended (#295).
-	if gw.RoutingMismatch() && lifecycle.Reason != "managed_routing_policy" {
+	if gw.RoutingMismatch() && lifecycle.Reason != "managed_routing_policy" && lifecycle.Reason != "managed_agent_view_override" {
 		lifecycle.Reason, lifecycle.Detail = "routing_mismatch", routingMismatchDetail
 	}
 	result.Lifecycle = &lifecycle
@@ -1146,6 +1153,11 @@ func Run(ctx context.Context, o Options) (result Result, err error) {
 		}
 	}
 
+	if lifecycle.Reason == "managed_agent_view_override" {
+		// A policy that turned Agent View back on ends this session as a failure, whatever native's own exit status was.
+		result.Category = CategoryRouting
+		return result, fmt.Errorf("%w: %s", ErrManagedAgentViewOverrideDetected, lifecycle.Detail)
+	}
 	if lifecycle.Reason == "routing_mismatch" || lifecycle.Reason == "managed_routing_policy" {
 		result.Category = CategoryRouting
 		return result, fmt.Errorf("%w: %s; the session was ended so no further model request could leave this session's gateway", ErrRoutingUnverified, lifecycle.Detail)

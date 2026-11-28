@@ -344,7 +344,7 @@ doctor는 추론이나 계정 목록의 실시간 조회를 실행하지 않는�
 | 거부 | 범주 |
 |---|---|
 | user(격리가 만든 원본 폴더)·project·local `settings.json`의 `env.CLAUDE_CODE_DISABLE_AGENT_VIEW`가 문자열 `"1"`이 아님(대소문자 철자·BOM 포함, `--setting-sources`가 뺀 출처는 읽지 않는다) 또는 읽을 수 없음, `--settings`의 같은 값 | `AGENT_VIEW_SETTINGS_REFUSED` · `SETTINGS_CONFLICT` |
-| managed 정책의 `CLAUDE_CODE_DISABLE_AGENT_VIEW`가 `"1"`이 아니거나 `disableAgentView: false` | `AGENT_VIEW_MANAGED_OVERRIDE_REFUSED` |
+| managed 정책(기계 정책과 CLI `--managed-settings`의 마지막 문서)의 `CLAUDE_CODE_DISABLE_AGENT_VIEW`가 `"1"`이 아니거나 `disableAgentView: false` | `AGENT_VIEW_MANAGED_OVERRIDE_REFUSED` |
 | 전용 폴더에 살아 있거나 확인할 수 없는 native supervisor(`daemon.lock`: 읽기 오류·깨진 JSON·`pid` 누락·`procStartFt` 형식 오류·접근 거부·시작 시각 불일치) | `ISOLATION_SUPERVISOR_PRESENT` · `ISOLATION_SUPERVISOR_UNVERIFIED` |
 
 supervisor 거부는 자동으로 프로세스를 끝내지 않는다. 그 폴더의 job을 `clauduct stop <id>`·`clauduct rm <id>`로 정리하면 job과 attach된 client가 모두 끝난 뒤
@@ -413,7 +413,7 @@ supervisor가 약 5초 뒤 스스로 종료한다. native를 직접 실행해 `c
 - `boundaryProfile`과 독립이다. 격리만으로는 WebFetch 사전 점검과 공식 marketplace 자동 등록이 남는다. 접속을 최소화하려면 `strict`와 함께 쓴다.
 - 두 모드는 대화 이력을 공유한다. Clauduct에서 재개하려면 저장된 Clauduct 프로필이 있는 세션 UUID를 `--resume <UUID>`로 지정한다.
   프로필이 없으면 `SESSION_PROFILE_MISSING`으로, 대상이 확인되지 않는 `--continue`는 `SESSION_RESUME_UUID_REQUIRED`로 거부한다.
-  다른 모드의 supervisor에서 **실행 중인** job은 `RESUME_RUNNING_IN_OTHER_MODE`로 거부한다. 실행 중 `/resume`은 [세션 pair 규칙](#현재-세션의-선택과-저장)을 따른다.
+  다른 모드의 supervisor에서 **실행 중인** job은 `RESUME_RUNNING_IN_OTHER_MODE`로 거부하고 `clauduct stop <id>`로 끝낸 뒤 명시 UUID로 재개하라고 안내한다. 실행 중 `/resume`은 [세션 pair 규칙](#현재-세션의-선택과-저장)을 따른다.
 - 이전 버전이 만든 job은 `agents`·`attach`로 열 수 없다(`BACKGROUND_UNSUPPORTED`). 정리는 `stop`·`rm`·`logs`뿐이다.
 - NONESSENTIAL의 부작용: native auto-update, `/feedback`, release notes, PR 상태 배지, fast mode 등 availability 확인, plugin `command` source의 background 실행,
   marketplace 자동 갱신, **feature flag 조회**(Remote Control 등 flag 의존 기능, claude.ai 계정 plugin·skill 동기화)가 꺼진다.

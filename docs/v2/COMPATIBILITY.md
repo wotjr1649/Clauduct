@@ -1402,7 +1402,7 @@ V2는 제3자 호환 구현이며 "Anthropic 공식 지원"이나 "전체 기능
 
 **자격증명**: 제품 불변식은 "기존 Claude login을 전용 config로 복사·링크하지 않는다"이다. spare 요청에 token이 없다는 말은 credential-free 격리 config 측정(`auth: no token found`, spare 연결 9건)의 조건에만 인용한다. 이미 존재하는 전용 상태가 항상 무자격증명이라는 주장은 하지 않는다.
 
-**확장 상태**: Agent View·`--bg`·resident·warm spare·Agent teams는 이 버전에서 제거되어 시험 대상이 아니다. 이전 측정과 행은 역사로 남으며 `NOT_COVERED_FEATURE_REMOVED`로 원장에 기록한다.
+**상태 구분(v0.6.19)**: (a) **제거한 것**: 새 background·Agent View 생성 — `--bg`·`--background`·`agents`·`attach`·`respawn`·`daemon`·`/background`·`←`. 이 진입을 재던 시험과 행은 `NOT_COVERED_FEATURE_REMOVED`로 원장에 기록하고 거부 시험으로 바꾼다. (b) **유지한 것**: 이전 버전이 만든 job의 `stop`·`rm`·`logs` 관리와 resident 복원(`Regenerate`, relay, restore). 이 경로는 제거 기능이 아니므로 `NOT_COVERED_FEATURE_REMOVED`로 기록하지 않고 시험도 유지한다. (c) **바뀌지 않은 것**: Agent teams는 이번 변경이 건드리지 않았고 프로젝트 규칙(이슈나 요청이 있기 전까지 시험하지 않음)이 그대로 적용된다. warm spare·Agent View 행도 요청 전까지 시험하지 않는 규칙을 따른다. 이전 측정은 역사로 남는다.
 
 ### 설정 v2의 시작 선택 (#409)
 

@@ -75,6 +75,17 @@ func strategyFlag(strategy string) (string, error) {
 	return "", ErrProviderStrategyUnknown
 }
 
+// withoutProcessFlag returns env without any spelling of flag.
+func withoutProcessFlag(env []string, flag string) []string {
+	out := make([]string, 0, len(env))
+	for _, entry := range env {
+		if key, _, _ := strings.Cut(entry, "="); !strings.EqualFold(key, flag) {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
 // withProcessFlag returns env with flag set to "1" and no other spelling of it.
 func withProcessFlag(env []string, flag string) []string {
 	if flag == "" {

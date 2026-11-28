@@ -45,29 +45,48 @@ func nativeDesktop(args []string) error {
 // subcommand begins: an account command anywhere after it is refused, as nativeDesktop refuses
 // --desktop there.
 func accountCommand(args []string) error {
-	var positionals []string
-	for i := 0; i < len(args) && args[i] != "--" && len(positionals) < 2; {
+	positionals, hidden, printed := leadingPositionals(args, 2)
+	if printed {
+		return nil
+	}
+	if hidden >= 0 {
+		for j := hidden; j < len(args) && args[j] != "--"; j++ {
+			if args[j] == "setup-token" || args[j] == "auth" && j+1 < len(args) && (args[j+1] == "login" || args[j+1] == "logout") {
+				return ErrAccountCommand
+			}
+		}
+	}
+	switch {
+	case len(positionals) > 0 && positionals[0] == "setup-token",
+		len(positionals) > 1 && positionals[0] == "auth" && (positionals[1] == "login" || positionals[1] == "logout"):
+		return ErrAccountCommand
+	}
+	return nil
+}
+
+// leadingPositionals reads the first limit positional tokens native dispatches a subcommand from,
+// with the value boundaries native uses (a variadic option takes every following value up to the next
+// option, a subcommand-shaped token among them). printed is true when -p/--print comes before any
+// positional: what follows is then the prompt. hidden is where an option of unknown arity without an
+// attached value begins what cannot be read (the index after it), or -1: a subcommand may be anywhere
+// after it, so the callers look at every later token up to "--".
+func leadingPositionals(args []string, limit int) (positionals []string, hidden int, printed bool) {
+	hidden = -1
+	for i := 0; i < len(args) && args[i] != "--" && len(positionals) < limit; {
 		arg := args[i]
 		end, known := nativeArgEnd(args, i)
 		if known {
-			// A variadic option takes every following value up to the next option, a
-			// subcommand-shaped token among them included.
 			end = launch.VariadicValuesEnd(args, i, end)
 		}
 		if known && end <= len(args) && len(positionals) == 0 && printMode(args[i:end]) {
-			return nil
+			return positionals, hidden, true
 		}
 		if !known {
 			if _, _, attached := strings.Cut(arg, "="); attached && strings.HasPrefix(arg, "--") {
 				i++
 				continue
 			}
-			for j := i + 1; j < len(args) && args[j] != "--"; j++ {
-				if args[j] == "setup-token" || args[j] == "auth" && j+1 < len(args) && (args[j+1] == "login" || args[j+1] == "logout") {
-					return ErrAccountCommand
-				}
-			}
-			break
+			return positionals, i + 1, false
 		}
 		if end > len(args) {
 			break
@@ -77,12 +96,7 @@ func accountCommand(args []string) error {
 		}
 		i = end
 	}
-	switch {
-	case len(positionals) > 0 && positionals[0] == "setup-token",
-		len(positionals) > 1 && positionals[0] == "auth" && (positionals[1] == "login" || positionals[1] == "logout"):
-		return ErrAccountCommand
-	}
-	return nil
+	return positionals, hidden, false
 }
 
 // nativeControl sends only a leading rm, stop or logs straight to native (#331).

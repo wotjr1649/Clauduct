@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -23,31 +24,37 @@ type IsolationFacts struct {
 
 var errIsolationControl = errors.New("ISOLATION_MODE_UNREADABLE: ~/.clauduct/settings.json could not be read as valid v2 settings; edit the file (minimal form: {\"version\":2}) and run the command again")
 
-// controlIsolation points a management command (rm, stop, logs) at the dedicated folder when
-// isolated mode is on. A missing file keeps the default. A file we cannot validate gives us no
-// authority to choose a supervisor.
+// controlIsolation points a management command (rm, stop, logs) at the right configuration folder. The
+// current mode decides -- the dedicated folder while isolation is on (a missing settings file is on) --
+// unless a Clauduct record proves the job lives elsewhere (selectControlTarget): a job an earlier version
+// dispatched on the default folder is ended from there, with or without "isolation": "off". A settings
+// file we cannot validate gives us no authority to choose a supervisor.
 func (o *Options) controlIsolation(home string) error {
 	if home == "" {
 		return nil
 	}
-	settingsPath := filepath.Join(home, ".clauduct", "settings.json")
-	raw, err := readIfExists(settingsPath, clauductSettingsBytes)
-	if err == nil && raw == nil {
-		if _, err := os.Lstat(settingsPath); errors.Is(err, os.ErrNotExist) {
+	isolated, err := controlSettingsIsolated(home)
+	if err != nil {
+		return err
+	}
+	dedicated := dedicatedConfigDir(home)
+	current := nativeConfigDirectory(o.Env, o.Cwd)
+	if isolated {
+		current = dedicated
+	}
+	if job, ok := controlOperand(o.Args); ok {
+		selected, err := selectControlTarget(home, job, current)
+		if err != nil {
+			return err
+		}
+		if selected.Record != nil && !(isolated && sameFolder(selected.Config, dedicated)) {
+			o.controlTargetEnv(selected)
 			return nil
 		}
 	}
-	if err != nil || len(raw) > clauductSettingsBytes {
-		return errIsolationControl
-	}
-	selected, err := parseClauductSettings(raw)
-	if err != nil {
-		return errIsolationControl
-	}
-	if !selected.Isolated() {
+	if !isolated {
 		return nil
 	}
-	dedicated := dedicatedConfigDir(home)
 	source, _, err := isolationSource(o.Env, o.Cwd, dedicated)
 	if err != nil {
 		return err
@@ -78,6 +85,48 @@ func (o *Options) controlIsolation(home string) error {
 	}
 	o.Env = isolationEnv(o.Env, dedicated, root)
 	return nil
+}
+
+// controlSettingsIsolated reads whether isolation is on: a missing file is, as for every launch.
+func controlSettingsIsolated(home string) (bool, error) {
+	settingsPath := filepath.Join(home, ".clauduct", "settings.json")
+	raw, err := readIfExists(settingsPath, clauductSettingsBytes)
+	if err == nil && raw == nil {
+		if _, err := os.Lstat(settingsPath); errors.Is(err, os.ErrNotExist) {
+			return true, nil
+		}
+	}
+	if err != nil || len(raw) > clauductSettingsBytes {
+		return false, errIsolationControl
+	}
+	selected, err := parseClauductSettings(raw)
+	if err != nil {
+		return false, errIsolationControl
+	}
+	return selected.Isolated(), nil
+}
+
+// controlTargetEnv makes the control command run on the folder a record proved, not on the one the
+// caller's shell names: the isolated environment for a job on the dedicated folder, the plain
+// environment (with that folder) for a job on a default one.
+func (o *Options) controlTargetEnv(selected controlSelection) {
+	record := selected.Record
+	if record.Isolated {
+		root := record.PluginCacheRoot
+		if root == "" {
+			root = filepath.Join(record.Source, "plugins")
+		}
+		o.Env = isolationEnv(o.Env, selected.Config, root)
+		return
+	}
+	env := make(map[string]string, len(o.Env)+1)
+	for name, value := range o.Env {
+		if !strings.EqualFold(name, "CLAUDE_CONFIG_DIR") {
+			env[name] = value
+		}
+	}
+	env["CLAUDE_CONFIG_DIR"] = selected.Config
+	o.Env = env
 }
 
 // applyIsolation makes a launch isolated when the settings (or, for a regenerated resident, its
@@ -140,6 +189,7 @@ func (o *Options) applyIsolation(config *ClauductSettings, home string, policy [
 		}
 		facts.SettingsDropped, facts.ClaudeJSONKeys, facts.ClaudeMd = derived.SettingsDropped, derived.ClaudeJSONKeys, derived.ClaudeMd
 		if o.Stderr != nil {
+			noticeOnce(home, "isolation-default-v1", o.Stderr, isolationDefaultNotice(source))
 			fmt.Fprintf(o.Stderr, "clauduct: isolation on: %s (your configuration: %s)\n", dedicated, source)
 			if derived.SettingsEdited {
 				fmt.Fprintf(o.Stderr, "clauduct: isolation: settings changed inside the isolated session were not kept; edit %s\n", filepath.Join(source, "settings.json"))

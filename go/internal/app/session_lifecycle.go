@@ -19,13 +19,28 @@ const policyRetries = 3
 
 const routingMismatchDetail = "a hook of this session found native configured for another endpoint, or native's start-up model list never reached this gateway (a stored Claude apps gateway login: end Clauduct and sign out of it in standalone Claude Code, or use a separate CLAUDE_CONFIG_DIR)"
 
-type routingMonitor struct{ unreadable int }
+// routingMonitor re-reads machine policy at every checkpoint. agentViewOff is set for a session that keeps native's
+// Agent View off (every model session; a regenerated legacy resident serves jobs that run with it on).
+type routingMonitor struct {
+	unreadable   int
+	agentViewOff bool
+}
 
+// check is a detection, not a guarantee: a policy that turns Agent View back on may have been in effect before the
+// checkpoint, and only this foreground session ends -- a supervisor, worker or spare already started stays. A
+// conflict that was read is acted on at the first checkpoint; only a policy that could not be read waits policyRetries.
 func (m *routingMonitor) check(gw *gateway.Gateway, policy func() ([]policyDocument, error)) (string, string) {
 	if gw.RoutingMismatch() {
 		return "routing_mismatch", routingMismatchDetail
 	}
-	err := managedRouting(policy())
+	docs, readErr := policy()
+	reason := "managed_routing_policy"
+	err := managedRouting(docs, readErr)
+	if err == nil && m.agentViewOff {
+		if err = managedAgentViewOverride(docs); err != nil && errors.Is(err, ErrAgentViewManagedOverride) {
+			reason = "managed_agent_view_override"
+		}
+	}
 	if errors.Is(err, errPolicyUnreadable) {
 		m.unreadable++
 		if m.unreadable < policyRetries {
@@ -35,7 +50,7 @@ func (m *routingMonitor) check(gw *gateway.Gateway, policy func() ([]policyDocum
 		m.unreadable = 0
 	}
 	if err != nil {
-		return "managed_routing_policy", err.Error()
+		return reason, err.Error()
 	}
 	return "", ""
 }

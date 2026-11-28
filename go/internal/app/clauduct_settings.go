@@ -162,11 +162,12 @@ func defaultClauductSettings() ClauductSettings {
 		ContextRequestedPercent: json.Number(strconv.FormatInt(bridge.DefaultContextSettings().Percent, 10)),
 		ContextWindowSource:     "context default", ContextPercentSource: "context default",
 		ClassifierModel: bridge.DefaultClassifierModel(), ClassifierModelSource: "classifier default",
-		BoundaryProfile: boundaryDefault, Isolation: isolationOff,
+		BoundaryProfile: boundaryDefault, Isolation: isolationOn,
 	}
 }
 
-// A missing file has exactly the same defaults as {"version":2}.
+// A missing file has exactly the same defaults as {"version":2}: isolation is on. Only an explicit "off" is off,
+// and model sessions refuse it (RequireIsolation).
 func loadClauductSettings(home string) (ClauductSettings, error) {
 	if !filepath.IsAbs(home) {
 		return ClauductSettings{}, errClauductSettings

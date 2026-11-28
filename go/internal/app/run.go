@@ -273,6 +273,13 @@ func Run(ctx context.Context, o Options) (result Result, err error) {
 		}
 		return runNativeControl(ctx, o, command)
 	}
+	// The same gate as main's, for a caller that does not come through it: before any policy, model list,
+	// gateway or native exists.
+	if o.Settings == nil && !information {
+		if err := requireIsolation(clauductHome, o.Args, o.Regenerate != nil); err != nil {
+			return Result{}, err
+		}
+	}
 	config := defaultClauductSettings()
 	var isolation *IsolationFacts
 	var managedDocs []policyDocument
@@ -285,8 +292,9 @@ func Run(ctx context.Context, o Options) (result Result, err error) {
 			return Result{}, err
 		}
 		managedDocs = docs
-		if providerFlag != "" || !BackgroundRequested(o.Args) && !o.agentView() {
-			// The foreground's agent-view restriction holds against machine policy too.
+		if providerFlag != "" || o.Regenerate == nil {
+			// Agent View stays off for every model session, against machine policy too: managed settings
+			// outrank the launch's environment (measured 2.1.332), so a policy that turns it back on is refused.
 			if err := managedAgentViewOverride(docs); err != nil {
 				return Result{}, err
 			}
@@ -318,11 +326,20 @@ func Run(ctx context.Context, o Options) (result Result, err error) {
 			return Result{}, err
 		}
 	}
-	if providerFlag != "" || !BackgroundRequested(o.Args) && !o.agentView() {
-		// The foreground's agent-view restriction is this launch's, as its routing is: a
-		// settings env that turns agent view back on would reopen native's supervisor path.
+	if providerFlag != "" || !information && o.Regenerate == nil {
+		// Agent View stays off for every model session: a settings env that turns it back on would reopen
+		// native's supervisor path, from --settings or from a settings file native loads.
 		if err := userKeepsAgentViewOff(userSettings); err != nil {
 			return Result{}, err
+		}
+		if o.Settings == nil && !information {
+			agentViewSource := roleConfig
+			if agentViewSource == "" {
+				agentViewSource = nativeConfigDirectory(o.Env, o.Cwd)
+			}
+			if err := scanAgentViewSettings(o.Args, o.Cwd, agentViewSource); err != nil {
+				return Result{}, err
+			}
 		}
 	}
 	forward, resumeID := prepareSessionArgs(forward)
@@ -864,7 +881,8 @@ func Run(ctx context.Context, o Options) (result Result, err error) {
 	default:
 	}
 	spec.Env = withProcessFlag(spec.Env, providerFlag)
-	if background == nil && !o.agentView() {
+	if background == nil {
+		// Every model session, help and version included: native's background supervisor is not offered.
 		spec.Env = withProcessFlag(spec.Env, agentViewOff)
 	}
 	var dispatchOutput backgroundOutput
@@ -991,7 +1009,7 @@ func Run(ctx context.Context, o Options) (result Result, err error) {
 		}
 	}
 
-	routing := &routingMonitor{}
+	routing := &routingMonitor{agentViewOff: o.Regenerate == nil}
 	reaped, lifecycle, waitErr := waitForSession(ctx, process, gw, o, result, interrupts, printMode(o.Args), routing)
 	var backgroundStopErr error
 	if bp, ok := process.(*backgroundProcess); ok {

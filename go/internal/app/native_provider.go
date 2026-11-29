@@ -43,6 +43,7 @@ func checkNativeProviderWithStart(parent context.Context, exe string, o Options,
 	}
 	spec := launch.Build(exe, []string{"auth", "status", "--json"}, o.Env, o.Cwd, launch.Overlay{Settings: string(settings), Enforced: map[string]string{
 		"DISABLE_AUTOUPDATER": "1", "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+		agentViewOff: "1", // no model session of this launcher starts native's background supervisor, this query included
 	}})
 	spec.Args = append([]string{"--setting-sources", ""}, spec.Args...)
 	var output backgroundOutput

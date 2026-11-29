@@ -78,18 +78,11 @@ func run() int {
 		return devcmd.Run(dev, os.Stdout, os.Stderr)
 	}
 	args := os.Args[1:]
-	resident := len(args) > 0 && args[0] == app.BackgroundRole
-	ready := false
-	if resident {
-		args = args[1:]
-		defer func() {
-			if !ready {
-				_ = json.NewEncoder(os.Stdout).Encode(app.BackgroundReply{Error: "BACKGROUND_START_FAILED"})
-			}
-		}()
-		if !app.BackgroundRequested(args) {
-			return 1
-		}
+	if len(args) > 0 && args[0] == app.BackgroundRole {
+		// No background resident is started by this launcher any more (BACKGROUND_UNSUPPORTED): a stale
+		// start request is answered as the failure it is, before anything runs.
+		_ = json.NewEncoder(os.Stdout).Encode(app.BackgroundReply{Error: "BACKGROUND_START_FAILED"})
+		return 1
 	}
 	if len(args) == 2 && args[0] == "--background-stop" {
 		if err := sessionlink.StopAndWait(args[1]); err != nil {
@@ -126,6 +119,14 @@ func run() int {
 		return update.Uninstall(args, app.StatusDir(), os.Stdin, os.Stdout)
 	}
 
+	// Before the handover wrapper, a resident, native, the gateway or the model list exist: an explicit
+	// isolation "off" and every background request end here, and so does a settings file that cannot be read.
+	home, _ := os.UserHomeDir()
+	if err := app.RequireIsolation(home, args); err != nil {
+		fmt.Fprintln(os.Stderr, "clauduct:", err)
+		return 1
+	}
+
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "clauduct: CWD_UNAVAILABLE")
@@ -133,7 +134,7 @@ func run() int {
 	}
 
 	handover := app.HandoverFromEnv()
-	if handover == nil && !resident && app.HandoverLaunch(args) {
+	if handover == nil && app.HandoverLaunch(args) {
 		return app.LaunchHandover(args)
 	}
 	var handoverTo func(int) bool
@@ -153,43 +154,20 @@ func run() int {
 	// No provider strategy and no admission gate (#319 decision 17): every launch path runs on
 	// the launch's own endpoint, the settings routing pin and the hooks' start-up handshake.
 	// The provider-control probe stays a diagnostic (clauduct --dev --probe provider-control).
-	if !resident && app.BackgroundRequested(args) {
-		if err := app.StartBackground(context.Background(), args, cwd, os.Stdout, os.Stderr); err != nil {
-			fmt.Fprintln(os.Stderr, "clauduct:", err)
-			return 1
-		}
-		return 0
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var backgroundReady func(app.BackgroundSession) error
-	if resident {
-		bootstrap := time.AfterFunc(60*time.Second, cancel)
-		defer bootstrap.Stop()
-		backgroundReady = func(session app.BackgroundSession) error {
-			bootstrap.Stop()
-			if err := json.NewEncoder(os.Stdout).Encode(app.BackgroundReply{Session: &session}); err != nil {
-				return err
-			}
-			ready = true
-			os.Stdout.Close()
-			os.Stderr.Close()
-			return nil
-		}
-	}
 	ledger, startGateway, modelList := productUpstream(0)
 	result, err := app.Run(ctx, app.Options{
-		Ledger:          ledger,
-		StartGateway:    startGateway,
-		ModelList:       modelList,
-		Args:            args,
-		Env:             env,
-		Cwd:             cwd,
-		ResolveClaude:   resolve,
-		SessionTimeout:  sessionDuration,
-		Checkpoint:      app.WriteCheckpoint,
-		BackgroundReady: backgroundReady,
-		Handover:        handoverTo,
+		Ledger:         ledger,
+		StartGateway:   startGateway,
+		ModelList:      modelList,
+		Args:           args,
+		Env:            env,
+		Cwd:            cwd,
+		ResolveClaude:  resolve,
+		SessionTimeout: sessionDuration,
+		Checkpoint:     app.WriteCheckpoint,
+		Handover:       handoverTo,
 	})
 
 	// What the session did, said once, at the end. The native client owns the terminal

@@ -804,7 +804,9 @@ func runNativeControl(ctx context.Context, o Options, command string) (Result, e
 		session[key] = defaults[key]
 	}
 	spec := launch.Build(exe, o.Args, o.Env, o.Cwd, launch.Overlay{Session: session})
-	spec.Env = backgroundControlEnv(spec.Env)
+	// stop, rm and logs start no supervisor; native refuses them while its Agent View is off, and a shell
+	// that inherited this launcher's own CLAUDE_CODE_DISABLE_AGENT_VIEW=1 must still be able to end a job.
+	spec.Env = withoutProcessFlag(backgroundControlEnv(spec.Env), agentViewOff)
 	interrupts := o.interrupts
 	if interrupts == nil {
 		interrupts = make(chan os.Signal, 1)

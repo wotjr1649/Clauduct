@@ -112,9 +112,11 @@ func VerifyCatalogueRefusal(ctx context.Context, newDirect func(home, account, t
 		initial := requests.Load()
 		gatewayStarts, nativeStarts, nativeLookups := 0, 0, 0
 		var facts ModelListFacts
+		// Isolation is the default, and its dedicated folder lives under the Clauduct home, so the user's configuration folder
+		// must not be (or contain) that home: it is a folder of its own, which the isolated one is built from.
 		_, launchErr := Run(ctx, Options{
 			Args: []string{"-p", "--model", "gpt-6-luna", "--effort", "low", "catalogue verification"},
-			Env:  map[string]string{"USERPROFILE": home, "HOME": home, "CLAUDE_CONFIG_DIR": home},
+			Env:  map[string]string{"USERPROFILE": home, "HOME": home, "CLAUDE_CONFIG_DIR": filepath.Join(home, "user-config")},
 			Cwd:  home, ClauductHome: home, Stdout: io.Discard, Stderr: io.Discard,
 			ManagedPolicy: func() ([]policyDocument, error) { return nil, nil },
 			ResolveClaude: func() (string, bool, error) { nativeLookups++; return "", false, stop },

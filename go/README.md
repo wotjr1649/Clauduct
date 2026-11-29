@@ -116,12 +116,11 @@ native background 상태 분류 같은 보조 생성도 예산에 포함한다. 
 Windows 개발·검증 명령은 PowerShell 7(`pwsh`)에서 실행한다. 현재 검증 환경은 7.6.6이다.
 PowerShell 5.1 지원은 v0.5.5부터 종료하며, 실행 정책을 변경해서 검사를 통과시키지 않는다.
 
-명시적 background 생성은 `clauduct --bg "작업 내용"`을 사용한다. 출력된 native 작업 ID로
-`claude agents`·`claude attach <id>`·`claude stop <id>`에서 관리한다. native stop 뒤에도 연결 유지
-프로세스는 남는다. 연결까지 끝내려면 출력된 식별자로 `clauduct --background-stop <connection-id>`를 실행한다.
-동일 로그인 중의 지원·검증 범위와 실패 정책은 [호환성 문서](../docs/v2/COMPATIBILITY.md#v043--메시지-background-검증-예산)를 따른다.
+v0.6.19부터 background 생성(`--bg`·`--background`)과 `agents`·`attach`·`respawn`·`daemon`·Agent View는 어떤 설정에서도 제공하지 않는다
+(`BACKGROUND_UNSUPPORTED`, [호환성 문서](../docs/v2/COMPATIBILITY.md#격리-기본값-v0619)). 이전 버전이 만든 job은 `clauduct stop|rm|logs <id>`로 정리한다.
+`isolation`은 기본이 `on`이고 명시한 `off`는 모델 세션을 거부한다([설정](../docs/v2/SETTINGS.md#격리-모드-v0614)).
 Clauduct는 모든 native에서 argv 어디에든 정확한 `--bg`·`--background` 토큰이 있으면 background 요청으로
-판정한다. `--name --bg` 같은 옵션 값과 `--` 뒤의 토큰도 포함한다. background 요청이 없으면 첫 토큰
+판정해 거부한다. `--name --bg` 같은 옵션 값과 `--` 뒤의 토큰도 포함한다. background 요청이 없으면 첫 토큰
 `rm`·`stop`·`logs`만 관리 경로 후보로 삼는다. [CLI 계약](../docs/v2/ARCHITECTURE.md#4-cli-계약)
 
 ```powershell
@@ -236,7 +235,7 @@ go build -trimpath -o $env:TEMP\clauduct.exe ./cmd/clauduct
 
 | 경로 | 책임 |
 |---|---|
-| `cmd/clauduct` | 제품 launcher. native 인자를 전달하며 `--bg`·`--background`는 연결 유지 프로세스를 시작한다. `--background-stop`과 관리 명령(`--update`·`--usage`·`--uninstall`·`--dev`), 내부 `--clauduct-*` 역할을 처리한다 |
+| `cmd/clauduct` | 제품 launcher. native 인자를 전달하며 `--bg`·`--background`와 supervisor 하위 명령은 시작 전에 거부한다(`BACKGROUND_UNSUPPORTED`). `--background-stop`과 관리 명령(`--update`·`--usage`·`--uninstall`·`--dev`), 내부 `--clauduct-*` 역할을 처리한다 |
 | `internal/devcmd`·`internal/hookcmd` | `--dev` 명령과 hook. v0.3.x까지 별도 바이너리였고, 그 이름의 사본은 이름으로 같은 역할을 한다(#112) |
 | `cmd/ptydrive`·`internal/ptydrive` | 유지보수 도구. ConPTY에서 TUI를 단계 파일대로 조작한다. 출하하지 않는다. probe가 같은 코드를 자기 role로 쓴다 |
 | `cmd/clauduct-probe`·`internal/providerprobe` | provider-control 진단(#320). 합성 receiver와 fixture로 scope별 사례를 돌려 admission entry를 쓴다. 제품 launch는 entry를 읽지 않는다 |

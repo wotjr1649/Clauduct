@@ -4,13 +4,13 @@ Windows의 Clauduct 기본 경로에서 확인한 Claude Code native 지원 범�
 
 ## 지원 경로
 
-- 로컬 Windows native의 foreground 대화, print, resume·fork, Agent View와 background dispatch·attach·stop·rm을 사용한다. 저장된 Claude apps gateway provider 상태가 없고, 조직의 강제 routing 정책이 Clauduct와 충돌하지 않아야 한다. 일반 Claude 구독 OAuth와 standalone native 병행은 지원 범위다.
+- 로컬 Windows native의 foreground 대화, print, resume·fork를 사용한다. v0.6.19부터 Agent View와 background dispatch·attach는 제공하지 않고(`BACKGROUND_UNSUPPORTED`) 이전 버전이 만든 job은 stop·rm·logs로 정리한다. 저장된 Claude apps gateway provider 상태가 없고, 조직의 강제 routing 정책이 Clauduct와 충돌하지 않아야 한다. 일반 Claude 구독 OAuth와 standalone native 병행은 지원 범위다.
 - native가 제공한 ordinary callable 이름·schema·인자·결과를 데이터로 보존한다. 새 도구 이름을 이유로 기존 이름으로 바꾸거나 자동 대체하지 않는다. native 도구 목록, 사용자 deny·ask 규칙, native tool hook과 각 MCP 서버 권한이 계속 적용된다.
 - Clauduct가 생성하는 worker 역할은 부모의 native 도구 집합을 상속한다. 고정 whitelist로 WebFetch 검색이 막히던 결함을 수정했으며, 사용자 `--agents`의 명시적 제한·빈 배열·메뉴 대체는 유지한다. 도구 노출은 실행 승인과 별개이며 deny·ask가 계속 적용된다.
 - model과 effort는 실제 계정 목록과 허용 경로로 검증한다. 모르는 이름·지원하지 않는 effort·은퇴 모델은 이유를 표시하고 거부한다. 후속 모델 안내는 자동 대체 실행이 아니다.
 - 명시적으로 같은 Reply를 다시 보내면 새 제출이다. 같은 제출의 복원·재시도와 빈 wake가 중복 효과를 만들지는 않아야 한다.
 - routing 증명은 같은 native의 PID와 생성 시각에 묶인다. 모델 목록 대기와 누락 시 처리는 [routing proof 계약](ARCHITECTURE.md#6-http-façade)을 따른다. 서로 독립적으로 살아 있어야 하는 작업에는 독립 gateway 자격을 사용한다.
-- 사용자 config·MCP·Skills·기록을 공유한다. 같은 native config의 Agent View 목록도 공유하며, Clauduct와 standalone의 목록을 서로 숨기는 profile 분리는 제공하지 않는다.
+- 사용자 config·MCP·Skills·기록을 공유한다. 격리 모드(기본)에서는 transcript·이력·공유 자산만 링크로 공유하고 저장된 Claude 로그인과 supervisor 상태는 전용 폴더에 따로 둔다.
 
 ## 도구·UI별 조건과 대체 경로
 

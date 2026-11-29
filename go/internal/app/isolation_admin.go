@@ -15,10 +15,13 @@ func IsolationReport(out io.Writer, home string) {
 	if home == "" {
 		return
 	}
-	mode := isolationOff
+	mode, off := isolationOn, false
 	if raw, err := os.ReadFile(filepath.Join(home, ".clauduct", "settings.json")); err == nil && len(raw) <= clauductSettingsBytes {
 		if config, err := parseClauductSettings(raw); err == nil {
 			mode = config.Isolation
+			if off = mode == isolationOff; off {
+				mode = "off (model sessions are refused)"
+			}
 		} else if strings.Contains(string(raw), `"isolation"`) {
 			mode = "unreadable (settings.json is invalid)"
 		}
@@ -28,7 +31,7 @@ func IsolationReport(out io.Writer, home string) {
 	if markerErr != nil {
 		if isolationMarkerPresent(dedicated) {
 			fmt.Fprintf(out, "isolation    %s\nisolation    %v\n", mode, errIsolationMarker)
-		} else if mode != isolationOff {
+		} else if !off {
 			fmt.Fprintf(out, "isolation    %s\n", mode)
 			fmt.Fprintln(out, "isolation    the isolated folder is not made yet (the first isolated launch makes it)")
 		}

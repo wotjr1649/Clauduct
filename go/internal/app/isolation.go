@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -123,7 +124,6 @@ var (
 	errIsolationChanged  = errors.New("ISOLATION_SOURCE_CHANGED: your configuration folder is not the one the isolated folder was built from; run clauduct --dev --isolation-reset, then start again")
 	errIsolationUnsafe   = errors.New("ISOLATION_CONFIG_UNSAFE: the isolated configuration folder or a folder above it is a link or is not a directory; nothing was changed")
 	errIsolationMarker   = errors.New("ISOLATION_MARKER_UNREADABLE: the isolated configuration marker is invalid or could not be read; nothing was started. Check its contents and access, or run clauduct --dev --isolation-reset to rebuild the folder")
-	errIsolationActive   = errors.New("ISOLATION_SUPERVISOR_UNVERIFIED: a native background supervisor that was not started under isolated mode is running for the isolated folder; stop it (claude daemon stop --any with that CLAUDE_CONFIG_DIR) and start again")
 )
 
 func sameFolder(a, b string) bool { return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) }
@@ -214,15 +214,162 @@ func plainDirectory(path string) (exists bool, err error) {
 
 // isolationHosts are the process lookups the supervisor rule needs; a test replaces them.
 type isolationHosts struct {
+	// lockOwner is the live process a supervisor lock names, or 0 (reports and --isolation-reset).
 	lockOwner func(configDir string) int
-	created   func(pid int) (time.Time, bool)
+	// lockState is what a model session start decides on: see supervisorLockState.
+	lockState func(configDir string) lockState
 }
 
-var osIsolationHosts = isolationHosts{lockOwner: supervisorLockOwner, created: isolationProcessCreated}
+var osIsolationHosts = isolationHosts{lockOwner: supervisorLockOwner, lockState: supervisorLockState}
+
+// lockState is what the supervisor lock of a configuration folder proves.
+type lockState int
+
+const (
+	lockNone    lockState = iota // no lock, or its process is gone
+	lockLive                     // its process is running: same id and same start time
+	lockUnknown                  // anything else: nothing proves the folder has no supervisor
+)
+
+type processStatus int
+
+const (
+	processGone processStatus = iota
+	processRunning
+	processUnreadable
+)
+
+const supervisorLockBytes = 64 << 10
+
+var (
+	errIsolationSupervisorPresent    = errors.New("ISOLATION_SUPERVISOR_PRESENT")
+	errIsolationSupervisorUnverified = errors.New("ISOLATION_SUPERVISOR_UNVERIFIED")
+)
+
+// isolationSupervisorError refuses a model session start while a native background supervisor lives, or
+// may live, on the isolated folder. A session started now could not keep it out of the folder its client
+// reads, and nothing here ends a process the user did not ask to end.
+type isolationSupervisorError struct {
+	kind      error
+	dedicated string
+	jobs      []string
+}
+
+func (e isolationSupervisorError) Is(target error) bool { return target == e.kind }
+
+func (e isolationSupervisorError) Error() string {
+	what := "a native background supervisor is running for the isolated folder " + e.dedicated
+	if e.kind == errIsolationSupervisorUnverified {
+		what = "whether a native background supervisor is running for the isolated folder " + e.dedicated + " could not be verified (its daemon.lock is unreadable, malformed or does not match a process)"
+	}
+	jobs := ""
+	if len(e.jobs) > 0 {
+		jobs = " (jobs there: " + strings.Join(e.jobs, ", ") + ")"
+	}
+	return e.kind.Error() + ": " + what + "; nothing was started. End its jobs first with clauduct stop <id> and clauduct rm <id>" + jobs +
+		". When its jobs and attached clients are gone it exits by itself after about 5 seconds. Managing it directly with native (CLAUDE_CONFIG_DIR=" + e.dedicated +
+		", claude daemon stop --any) works only after any setting or managed policy that turns Agent View off, and an inherited CLAUDE_CODE_DISABLE_AGENT_VIEW value, are resolved"
+}
+
+func supervisorRefusal(dedicated string, host isolationHosts) error {
+	var kind error
+	switch host.lockState(dedicated) {
+	case lockLive:
+		kind = errIsolationSupervisorPresent
+	case lockUnknown:
+		kind = errIsolationSupervisorUnverified
+	default:
+		return nil
+	}
+	// Names only, no state is read: the jobs folder may be exactly what is unreadable.
+	var jobs []string
+	if entries, err := os.ReadDir(filepath.Join(dedicated, "jobs")); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() && residentJob.MatchString(entry.Name()) && len(jobs) < 5 {
+				jobs = append(jobs, entry.Name())
+			}
+		}
+	}
+	return isolationSupervisorError{kind: kind, dedicated: dedicated, jobs: jobs}
+}
+
+// supervisorLockState decides from the lock file and the process it names whether a supervisor may be
+// running in configDir. Only "none" lets a session start: a lock that cannot be read, is malformed, names
+// a process that cannot be inspected, or names one started at another time (a reused id) is unknown.
+func supervisorLockState(configDir string) lockState {
+	return supervisorLockStateWith(configDir, processStartTime)
+}
+
+func supervisorLockStateWith(configDir string, probe func(pid uint32) (uint64, processStatus)) lockState {
+	path := filepath.Join(configDir, "daemon.lock")
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return lockNone
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > supervisorLockBytes {
+		return lockUnknown
+	}
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return lockNone
+	}
+	if err != nil || len(raw) > supervisorLockBytes {
+		return lockUnknown
+	}
+	var lock struct {
+		PID         *int64          `json:"pid"`
+		ProcStartFt json.RawMessage `json:"procStartFt"`
+	}
+	if json.Unmarshal(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")), &lock) != nil || lock.PID == nil || *lock.PID <= 0 || *lock.PID > 1<<31 {
+		return lockUnknown
+	}
+	var startText string
+	// The start time is a decimal string: a JSON number would pass through a float.
+	if json.Unmarshal(lock.ProcStartFt, &startText) != nil {
+		return lockUnknown
+	}
+	start, err := strconv.ParseUint(startText, 10, 64)
+	if err != nil {
+		return lockUnknown
+	}
+	created, status := probe(uint32(*lock.PID))
+	switch {
+	case status == processGone:
+		return lockNone
+	case status == processUnreadable || created != start:
+		return lockUnknown
+	}
+	return lockLive
+}
+
+// processStartTime is the creation FILETIME of process pid, from the OS.
+func processStartTime(pid uint32) (uint64, processStatus) {
+	h, err := syscall.OpenProcess(0x1000, false, pid) // PROCESS_QUERY_LIMITED_INFORMATION
+	if err != nil {
+		if errors.Is(err, syscall.Errno(87)) /* ERROR_INVALID_PARAMETER */ { // no process has this id
+			return 0, processGone
+		}
+		return 0, processUnreadable
+	}
+	defer syscall.CloseHandle(h)
+	var code uint32
+	if syscall.GetExitCodeProcess(h, &code) != nil {
+		return 0, processUnreadable
+	}
+	if code != 259 { // not STILL_ACTIVE: ended, though something still holds a handle
+		return 0, processGone
+	}
+	var created, exited, kernel, user syscall.Filetime
+	if syscall.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
+		return 0, processUnreadable
+	}
+	return uint64(created.HighDateTime)<<32 | uint64(created.LowDateTime), processRunning
+}
 
 // prepareDedicated makes the dedicated folder ready for a native start and returns its marker. It
-// never changes a folder that is a link, and it refuses a supervisor that predates isolated mode:
-// that one was started without the OS environment isolated mode forces, and native keeps a
+// never changes a folder that is a link, and it refuses to start while a native supervisor lives or may
+// live there (supervisorRefusal), whether or not it predates isolated mode: no background supervisor is
+// started by this launcher, so one that exists is not Clauduct's to rely on, and native keeps a
 // supervisor's start environment for every session after it.
 func prepareDedicated(dedicated, source string, custom bool, now time.Time, host isolationHosts) (isolationMarkerFile, error) {
 	// Every folder from the Clauduct home's .clauduct down must be a plain directory when it exists.
@@ -236,8 +383,8 @@ func prepareDedicated(dedicated, source string, custom bool, now time.Time, host
 	}
 	marker, err := readIsolationMarker(dedicated)
 	if errors.Is(err, os.ErrNotExist) {
-		if host.lockOwner(dedicated) != 0 {
-			return isolationMarkerFile{}, errIsolationActive
+		if err := supervisorRefusal(dedicated, host); err != nil {
+			return isolationMarkerFile{}, err
 		}
 		marker = isolationMarkerFile{Version: 1, CreatedAt: now.UTC().Format(time.RFC3339Nano), Source: filepath.Clean(source), Custom: custom}
 		if err := publishIsolationMarker(dedicated, marker); err == nil {
@@ -253,14 +400,11 @@ func prepareDedicated(dedicated, source string, custom bool, now time.Time, host
 	if !sameFolder(marker.Source, source) {
 		return isolationMarkerFile{}, errIsolationChanged
 	}
-	created, err := time.Parse(time.RFC3339Nano, marker.CreatedAt)
-	if err != nil {
+	if _, err := time.Parse(time.RFC3339Nano, marker.CreatedAt); err != nil {
 		return isolationMarkerFile{}, errIsolationMarker
 	}
-	if pid := host.lockOwner(dedicated); pid != 0 {
-		if at, known := host.created(pid); !known || at.Before(created.Add(-time.Second)) {
-			return isolationMarkerFile{}, errIsolationActive
-		}
+	if err := supervisorRefusal(dedicated, host); err != nil {
+		return isolationMarkerFile{}, err
 	}
 	return marker, nil
 }
@@ -292,18 +436,4 @@ func publishIsolationMarker(dedicated string, marker isolationMarkerFile) error 
 		return &os.LinkError{Op: "publish isolation marker", Old: file.Name(), New: filepath.Join(dedicated, isolationMarker), Err: err}
 	}
 	return nil
-}
-
-// isolationProcessCreated is when pid started, from the OS.
-func isolationProcessCreated(pid int) (time.Time, bool) {
-	h, err := syscall.OpenProcess(0x1000, false, uint32(pid)) // PROCESS_QUERY_LIMITED_INFORMATION
-	if err != nil {
-		return time.Time{}, false
-	}
-	defer syscall.CloseHandle(h)
-	var created, exited, kernel, user syscall.Filetime
-	if syscall.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
-		return time.Time{}, false
-	}
-	return time.Unix(0, created.Nanoseconds()), true
 }

@@ -1,6 +1,17 @@
 # v0.6.19 — 설정 v2와 계정 우선순위 기반 모델 선택, 업데이트 중단 복구
 
-**호환성이 바뀌는 릴리스다.** `~/.clauduct/settings.json`이 v1 형식이면 v0.6.19는 native를 시작하기 전에 거부한다. 파일을 v2로 고치거나 지워야 한다. 방법은 [업그레이드 안내](#v0618에서-올라올-때)에 있다. 새 세션의 시작 모델도 Clauduct 설정이 아니라 native의 선택과 계정의 우선순위 목록으로 정해진다. [#409](https://github.com/wotjr1649/Clauduct/issues/409), [PR #424](https://github.com/wotjr1649/Clauduct/pull/424).
+**호환성이 바뀌는 릴리스다.** 격리 모드가 기본이 되고 background·Agent View가 제거된다([아래](#호환성-파괴-먼저-읽을-것)). `~/.clauduct/settings.json`이 v1 형식이면 v0.6.19는 native를 시작하기 전에 거부한다. 파일을 v2로 고치거나 지워야 한다. 방법은 [업그레이드 안내](#v0618에서-올라올-때)에 있다. 새 세션의 시작 모델도 Clauduct 설정이 아니라 native의 선택과 계정의 우선순위 목록으로 정해진다. [#409](https://github.com/wotjr1649/Clauduct/issues/409), [PR #424](https://github.com/wotjr1649/Clauduct/pull/424).
+
+## 호환성 파괴: 먼저 읽을 것
+
+1. **격리 모드가 기본이다.** `isolation` 키가 없거나 설정 파일이 없으면 `on`이다. 모든 Clauduct 세션이 전용 설정 폴더(`~\.clauduct\isolated\claude`)에서 실행된다. 첫 실행에 한 번 알림을 내고, 사용자 폴더에 **빈 공유 폴더**를 만들 수 있으며, 세션·이력·공유 자산은 링크로 이어진다. 저장된 Claude 로그인은 복사하지 않는다.
+2. **`"isolation": "off"`는 모델 세션을 거부한다**(`MODEL_SESSION_REQUIRES_ISOLATION`). 이전 문서의 설정 예를 복사해 `"off"`를 가진 사용자는 업그레이드 직후 거부된다. 자동으로 고치지 않는다. 키를 지우거나 `"on"`으로 바꾼다. 예외: `--help`·`--version`, `stop`·`rm`·`logs`·`--background-stop`, resident 복원.
+3. **background와 Agent View를 제거했다.** `--bg`·`--background`·`agents`·`attach`·`respawn`·`daemon`은 어떤 설정에서도 `BACKGROUND_UNSUPPORTED`로 거부되고, `/background`·`←`·Agent View는 열리지 않는다. v0.6.14~v0.6.18에서 격리 모드로 `--bg`를 쓰던 사용자도 해당된다. 이유와 측정은 [COMPATIBILITY](COMPATIBILITY.md#격리-기본값-v0619)에 있다.
+4. **격리의 부작용(처음 겪는 사용자 기준)**: OAuth가 필요한 원격 MCP 서버는 격리 세션의 `/mcp`에서 다시 인증하고, 플러그인의 민감 설정값은 다시 입력해야 할 수 있다. native의 자동 업데이트·release notes·marketplace 갱신·feature flag 조회는 꺼진다(`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`). native를 올릴 때는 `clauduct update`나 설치 절차를 쓴다.
+5. **이전 버전이 만든 job 정리**: v0.6.18 이전의 background job·resident는 `clauduct stop <id>`·`clauduct rm <id>`·`clauduct logs <id>`로 정리한다. 대상 폴더(기본 폴더 또는 전용 폴더)는 `~/.clauduct/residents` 기록으로 정하고, 기록이나 job 상태를 읽을 수 없거나 모호하면 native를 실행하지 않고 `CONTROL_TARGET_UNVERIFIED`·`CONTROL_TARGET_AMBIGUOUS`로 거부한다. `attach`·`agents`는 쓸 수 없다. **전용 폴더에 이전 격리 supervisor·job이 남아 있으면 첫 모델 세션이 `ISOLATION_SUPERVISOR_PRESENT`로 거부되므로 업그레이드 전에 정리하는 편이 낫다.** 자동으로 프로세스를 끝내지 않는다.
+6. **시작 전 거부가 늘었다**: `CLAUDE_CODE_DISABLE_AGENT_VIEW`를 `"1"` 밖으로 두는 user·project·local 설정 또는 managed 정책은 시작을 거부한다(`AGENT_VIEW_SETTINGS_REFUSED`·`AGENT_VIEW_MANAGED_OVERRIDE_REFUSED`). 정상적인 설정도 거부될 수 있다. 값은 출력하지 않는다.
+
+**알려진 제한**: 시작 후 (R-A) 전용 폴더에 직접 연 native·전용 `settings.json` 직접 편집, (R-B) managed 정책 변경은 막지 못한다. R-B는 검출 시 세션만 종료하며 분리된 daemon·worker·spare는 남을 수 있다. `NONESSENTIAL`은 목적지 보장이 아니다. [SETTINGS](SETTINGS.md#남는-한계).
 
 ## 바뀐 것
 
@@ -86,7 +97,7 @@ v0.6.4–v0.6.16의 `--update`는 설치 뒤 `clauduct --dev --sync-settings`를
 - 진단: 정상 streaming 응답의 `firstTerminalType`. #417은 정상 스트리밍과 분류기 허용·차단 세 표본이다.
 - 모델 목록 거부(#413): `--dev --verify-catalogue-refusal`로 401·403의 시작 거부(저장 목록 불변)와 503의 마지막 정상 목록 사용을 확인하고(native·gateway 시작 0건), 실제 backend 표본은 401·403 시작 거부와 일시 장애 때 마지막 정상 목록 유지다.
 - 시작 경로(#419): foreground print 시작의 실제 backend 표본과 영향 범위 native 시험. 호출이 없던 `AdmitLaunch`를 지운 변경이라 Agent View·background의 시작 경로는 이번에 시험하지 않았다. `--bg` 실제 backend 표본은 resident 프로세스 결속 단계에서 멈춰 진단으로만 기록했고(backend 호출 0), 같은 표본이 #419 이전 main에서도 같은 결과여서 이 변경의 회귀 근거는 없다. 원인은 후속 작업에서 진단한다. [PR #425](https://github.com/wotjr1649/Clauduct/pull/425).
-- 공통: `go vet`, 전체 오프라인 Go 테스트, 동시성 코드가 바뀐 패키지의 race, 태그 fixture 두 단계(`fixtures-bg`는 보안·argv 시험만), structural, foreground native smoke 6행, 후보 자산의 재현 빌드, probe 출력 한도 검사.
+- 공통: `go vet`, 전체 오프라인 Go 테스트, 동시성 코드가 바뀐 패키지의 race, 태그 fixture 두 단계(`fixtures-bg`는 보안·argv 시험만), structural, foreground native smoke 7행, 후보 자산의 재현 빌드, probe 출력 한도 검사.
 - 확장 진단: `--bg` native smoke 5행과 `fixtures-bg`의 확장 가용성 시험은 확장 코드나 해당 native 표면이 바뀐 출하에서만 실행하며, 실행하지 않으면 `NOT_RUN`과 이유를 적는다. 이 단계의 결과는 출하 종합 판정에 넣지 않는다. 의도하지 않은 자격증명·목적지 송신이 관측되면 확장 행이어도 핵심 보안 실패로 기록한다.
 
 결과, 예약 수, 호스트 조건(검사 시점의 CPU 고정 여부)은 발행 후 기록한다.

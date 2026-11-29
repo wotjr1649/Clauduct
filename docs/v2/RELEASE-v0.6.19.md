@@ -97,7 +97,7 @@ v0.6.4–v0.6.16의 `--update`는 설치 뒤 `clauduct --dev --sync-settings`를
 - 진단: 정상 streaming 응답의 `firstTerminalType`. #417은 정상 스트리밍과 분류기 허용·차단 세 표본이다.
 - 모델 목록 거부(#413): `--dev --verify-catalogue-refusal`로 401·403의 시작 거부(저장 목록 불변)와 503의 마지막 정상 목록 사용을 확인하고(native·gateway 시작 0건), 실제 backend 표본은 401·403 시작 거부와 일시 장애 때 마지막 정상 목록 유지다.
 - 시작 경로(#419): foreground print 시작의 실제 backend 표본과 영향 범위 native 시험. 호출이 없던 `AdmitLaunch`를 지운 변경이라 Agent View·background의 시작 경로는 이번에 시험하지 않았다. `--bg` 실제 backend 표본은 resident 프로세스 결속 단계에서 멈춰 진단으로만 기록했고(backend 호출 0), 같은 표본이 #419 이전 main에서도 같은 결과여서 이 변경의 회귀 근거는 없다. 원인은 후속 작업에서 진단한다. [PR #425](https://github.com/wotjr1649/Clauduct/pull/425).
-- 공통: `go vet`, 전체 오프라인 Go 테스트, 동시성 코드가 바뀐 패키지의 race, 태그 fixture 두 단계(`fixtures-bg`는 보안·argv 시험만), structural, foreground native smoke 6행, 후보 자산의 재현 빌드, probe 출력 한도 검사.
+- 공통: `go vet`, 전체 오프라인 Go 테스트, 동시성 코드가 바뀐 패키지의 race, 태그 fixture 두 단계(`fixtures-bg`는 보안·argv 시험만), structural, foreground native smoke 7행, 후보 자산의 재현 빌드, probe 출력 한도 검사.
 - 확장 진단: `--bg` native smoke 5행과 `fixtures-bg`의 확장 가용성 시험은 확장 코드나 해당 native 표면이 바뀐 출하에서만 실행하며, 실행하지 않으면 `NOT_RUN`과 이유를 적는다. 이 단계의 결과는 출하 종합 판정에 넣지 않는다. 의도하지 않은 자격증명·목적지 송신이 관측되면 확장 행이어도 핵심 보안 실패로 기록한다.
 
 결과, 예약 수, 호스트 조건(검사 시점의 CPU 고정 여부)은 발행 후 기록한다.

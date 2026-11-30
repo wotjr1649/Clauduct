@@ -1,5 +1,7 @@
 # v0.6.19 — 설정 v2와 계정 우선순위 기반 모델 선택, 업데이트 중단 복구
 
+2026-11-30 출시(태그 `v0.6.19` → `865fe4e245032d71bc8472d49d66e6c02226a4f7`, [정식 Release](https://github.com/wotjr1649/Clauduct/releases/tag/v0.6.19)).
+
 **호환성이 바뀌는 릴리스다.** 격리 모드가 기본이 되고 background·Agent View가 제거된다([아래](#호환성-파괴-먼저-읽을-것)). `~/.clauduct/settings.json`이 v1 형식이면 v0.6.19는 native를 시작하기 전에 거부한다. 파일을 v2로 고치거나 지워야 한다. 방법은 [업그레이드 안내](#v0618에서-올라올-때)에 있다. 새 세션의 시작 모델도 Clauduct 설정이 아니라 native의 선택과 계정의 우선순위 목록으로 정해진다. [#409](https://github.com/wotjr1649/Clauduct/issues/409), [PR #424](https://github.com/wotjr1649/Clauduct/pull/424).
 
 ## 호환성 파괴: 먼저 읽을 것
@@ -89,29 +91,49 @@ v0.6.4–v0.6.16의 `--update`는 설치 뒤 `clauduct --dev --sync-settings`를
 
 ## 출하 검사
 
-태그·commit, 후보 `clauduct.exe`와 `clauduct-probe.exe`, native 버전과 SHA-256에 결속한 `GATE-T1` 결과는 발행 뒤 이 문서에 기록한다. 마지막 유효 T1·T2의 native 버전과 전체 SHA-256이 이번 native와 같은지에 따라 `c1` 도구 표면 재측정 여부를 정하며, 그 결정과 근거도 함께 기록한다. c1에서 도구 이름이나 핵심 도구의 차이가 확인되면 해당 native 이미지의 T2-core PASS를 확인해 출하 전에 원장에 기록하고, 확인되지 않으면 그 사실과 이유를 `NOT_RUN`으로 적는다. 이번 출하의 필수 범위는 핵심 동작(모델 요청 중계, 계정 모델 선택, 서브에이전트·Workflow·재개·auto 권한·plugin/hook/MCP 공존, 압축, 자격증명·목적지 보호)이다. Agent View·`--bg`·resident·warm spare와 Agent teams는 best-effort 확장으로, 이번 후보에서 시험하지 않았고 그 결과는 출하를 막지 않는다. 이 기능들의 이전 측정은 [호환성 문서](COMPATIBILITY.md#확장-기능의-시험-상태)에서 현재 시험하지 않음 — 이전 실측 기록이다. 확장의 진단 단계를 실행하지 않은 경우 `NOT_RUN`과 이유를 이 절 끝에 적는다. 이번 후보가 확인하는 바뀐 동작은 다음과 같다.
+태그·commit, 후보 `clauduct.exe`와 `clauduct-probe.exe`, native 2.1.332의 버전과 SHA-256(`e6652f9170a07df45f1db3e0520f1df0f7b385181ff74f70f49398a67b5fd320`)에 결속한 `GATE-T1` 종합 판정이 PASS다. 마지막 유효 T1의 native(v0.6.18, 같은 2.1.332)와 버전·전체 SHA-256이 같아 `c1` 도구 표면 재측정은 실행하지 않았다(`NOT_RUN`: native 불변). 따라서 T2-core가 필요한 도구 차이 판정도 생기지 않았고, T2 정기 실행 기한도 아니다. 이번 출하의 필수 범위는 핵심 동작(모델 요청 중계, 계정 모델 선택, 서브에이전트·Workflow·재개·auto 권한·plugin/hook/MCP 공존, 압축, 자격증명·목적지 보호)이다. Agent View·`--bg`·resident·warm spare와 Agent teams는 best-effort 확장으로, 이번 후보에서 시험하지 않았고 그 결과는 출하를 막지 않는다. 이 기능들의 이전 측정은 [호환성 문서](COMPATIBILITY.md#확장-기능의-시험-상태)에서 현재 시험하지 않음 — 이전 실측 기록이다. 확장의 진단 단계를 실행하지 않은 경우 `NOT_RUN`과 이유를 이 절 끝에 적는다. 이번 후보가 확인하는 바뀐 동작은 다음과 같다.
 
 - 설정: v2 최소 파일·파일 없음. 업데이트 뒤 v1 파일은 native 시작과 예약 0건으로 거부하고, 수동으로 v2로 옮긴 뒤에는 실행에 성공한다. 롤백 뒤에는 v2 파일을 거부하고 v1을 복원하면 성공한다. 새 설치는 설정 파일을 만들지 않고 `--dev --init-settings`가 명시적으로 만든다. v1·v2 파일의 바이트·mtime과 PATH는 설치·업데이트·롤백 전후에 보존한다.
 - 모델 선택: 계정 priority 기본값, native 명시 선택, 명시 UUID 재개·fork의 pair 복원, 모르는 effort의 조기 거부, `--continue` 재개 거부. 같은 설정 표본에 분류기 4건(기본 조합·명시 override 각각의 허용과 차단), 압축 뒤 회복, 역할별 위임과 부모 인계(환경·설정 경로 2건), 같은 UUID의 inline Workflow 재개, 계정 모델 목록과 native picker, 허용된 `count_tokens` 한 건, 모델 목록 인증 거부(401·403은 시작 거부, 일시 장애는 마지막 정상 목록 유지)를 포함한다. foreground에서 모르는 effort를 native와 계정 조회 전에 거부하는지(요청 예약 0)도 확인한다. `count_tokens`의 시작 선택 불일치 거부와 foreground 목적지 차단은 실제 backend가 아니라 오프라인 Go 시험으로 확인한다. Agent View와 WebSearch 기능 표본은 이번에 실행하지 않았다. foreground 재개 흐름은 핵심 행(명시 재개·`--continue` 거부·복원)만 확인하며, 장기 print 단계(RP01)는 이 후보에서 다시 실행하지 않았다(프로젝트 결정).
-- 업데이트: 세 중단 상태에서 다음 실행의 복구와 실제 응답(#412 병합 전 검증과 같은 조건을 최종 후보에서 다시 확인한다). 새 설치, v0.6.18에서 업데이트·되돌리기, 설정과 PATH 보존. 원래 v0.6.18·v0.6.16·v0.6.10 updater가 v0.6.19로 갱신하는 전체 경로(`--dev --sync-settings`의 exit 0과 설정 보존, v0.6.10의 probe 보완 업데이트 포함).
+- 업데이트: 세 중단 상태에서 다음 실행의 복구와 실제 응답(#412 병합 전 검증과 같은 조건을 최종 후보에서 다시 확인한다). 새 설치, v0.6.18에서 업데이트·되돌리기, 설정과 PATH 보존. v0.6.18 updater가 발행된 v0.6.19로 갱신하는 경로는 발행 뒤 `ship-update`로 확인했다. 원래 v0.6.16·v0.6.10 updater의 전체 경로(v0.6.10의 probe 보완 업데이트 포함)는 실행하지 않았다(`NOT_RUN`, 아래). 이 updater들이 호출하는 `--dev --sync-settings`가 설정을 읽거나 바꾸지 않고 안내만 출력한 뒤 exit 0으로 끝나는 것과 잘못된 인자의 exit 2는 오프라인 Go 시험으로 확인한다.
 - 진단: 정상 streaming 응답의 `firstTerminalType`. #417은 정상 스트리밍과 분류기 허용·차단 세 표본이다.
 - 모델 목록 거부(#413): `--dev --verify-catalogue-refusal`로 401·403의 시작 거부(저장 목록 불변)와 503의 마지막 정상 목록 사용을 확인하고(native·gateway 시작 0건), 실제 backend 표본은 401·403 시작 거부와 일시 장애 때 마지막 정상 목록 유지다.
 - 시작 경로(#419): foreground print 시작의 실제 backend 표본과 영향 범위 native 시험. 호출이 없던 `AdmitLaunch`를 지운 변경이라 Agent View·background의 시작 경로는 이번에 시험하지 않았다. `--bg` 실제 backend 표본은 resident 프로세스 결속 단계에서 멈춰 진단으로만 기록했고(backend 호출 0), 같은 표본이 #419 이전 main에서도 같은 결과여서 이 변경의 회귀 근거는 없다. 원인은 후속 작업에서 진단한다. [PR #425](https://github.com/wotjr1649/Clauduct/pull/425).
 - 공통: `go vet`, 전체 오프라인 Go 테스트, 동시성 코드가 바뀐 패키지의 race, 태그 fixture 두 단계(`fixtures-bg`는 보안·argv 시험만), structural, foreground native smoke 7행, 후보 자산의 재현 빌드, probe 출력 한도 검사.
 - 확장 진단: `--bg` native smoke 5행과 `fixtures-bg`의 확장 가용성 시험은 확장 코드나 해당 native 표면이 바뀐 출하에서만 실행하며, 실행하지 않으면 `NOT_RUN`과 이유를 적는다. 이 단계의 결과는 출하 종합 판정에 넣지 않는다. 의도하지 않은 자격증명·목적지 송신이 관측되면 확장 행이어도 핵심 보안 실패로 기록한다.
 
-결과, 예약 수, 호스트 조건(검사 시점의 CPU 고정 여부)은 발행 후 기록한다.
+### 결과
+
+- `vet`, 전체 오프라인 Go 테스트, 태그 fixture `fixtures`·`fixtures-bg`(보안·argv 시험), `structural`, foreground native smoke 7행과 그 판정, 동시성 코드가 바뀐 6개 패키지의 race를 통과했다.
+- 격리 기본값의 필수 격리 행 18개를 통과했다. managed 정책 5변형 행은 Windows Sandbox가 필요해 실행하지 않았다(`NOT_RUN`, 소유자 예외). 이 정책 경로는 오프라인 Go 시험으로 확인한다. 진단 행 16개(로컬에서 실행한 정책 감지 행 포함)는 15개 통과, 1개 실패(이전 resident 관련 행, 출하 판정에 넣지 않음)였다.
+- 저장 gateway 로그인을 native 시작 직전에 넣는 2차 방어 행에서, native가 시작 설정·모델 목록 조회 GET 2건(약 5 KB, 추론 0건, 자격증명 0건)을 저장된 gateway로 보낸 뒤 Clauduct가 추론 전에 거부했다. v0.6.16~v0.6.18에서도 같은 값이었고 아래 [알려진 제한](#알려진-제한)의 첫 항목에 해당한다. 출하 판정은 이 접촉을 조건부 알려진 잔여로 기록한다.
+- 실제 backend 표본 24개(바뀐 동작 21개, 격리 기본값 3개)를 통과했다. 격리 Workflow 표본은 첫 실행에서 모델이 Workflow를 연달아 두 번 호출해 Clauduct가 설계대로 거부했고, 도구 변경 없이 한 번 다시 실행해 통과했다.
+- 실행하지 않은 진단(`NOT_RUN`): `--bg` native smoke 5행과 Tier O. background·Agent View를 제거해 실행할 행이 없다.
+- 실제 backend 예약은 80건이었다(표본 59, 격리 표본 첫 실행·재실행 각 9, `probe limit --send` 3). 검사는 CPU를 고정하지 않고, 시작 전 호스트 검사(여유 메모리·CPU 사용률)를 통과한 상태에서 실행했다.
+
+### 출하 빌드·발행 검사
+
+- `build-release`의 독립 캐시 빌드 두 번이 바이트 단위로 일치했다. probe는 `probe.sha256`과도 일치했다.
+- 발행 전 `ship-install`에서 새 설치, 발행된 v0.6.18에서 교체, v0.6.18로 되돌리기, 설정 파일과 사용자 PATH 보존을 확인했다.
+- 발행 전 `probe limit --send` 3회에서 backend가 `max_output_tokens` 상한 16·48토큰을 지켰다(`HONOURED`). 예약 3건이 모두 성공했고 거부는 없었다.
+- 발행 뒤 `verify-release`: 정식 Release가 draft·prerelease가 아닌 최신 Release로 보이고, 자산 5개의 API 다이제스트와 내려받은 바이트가 `SHA256SUMS`와 모두 일치했다. 내려받은 `clauduct.exe`는 `v0.6.19`, 태그 commit과 같은 신원을 보고한다.
+- 발행 뒤 `ship-update`(`SHIP_UPDATE PASS`): v0.6.18 설치에서 `clauduct --update --yes`로 v0.6.19로 바뀌고, 남은 `.old`는 다음 실행에서 정리되며, 이어지는 `--update`는 변경 없이 끝났다. 사용자 PATH는 그대로였다.
+- 발행 뒤 `ship-legacy`(`SHIP_LEGACY PASS`): 0.3.x 설치(v0.3.5)의 구 updater는 v0.6.19를 거부하고 설치를 그대로 두었다. 새 설치 스크립트로 그 위에 설치하면 v0.6.19가 되고 사용자 PATH는 그대로였다.
+- 원래 v0.6.16·v0.6.10 updater의 전체 경로는 실행하지 않았다(`NOT_RUN`, 소유자 예외). 이 검사 도구는 hosts와 루트 인증서를 바꾸므로 Windows Sandbox 안에서만 실행하며, 이번 출하에서는 Sandbox를 쓰지 않았다.
+- `post-publish`(이 기록의 문서 값과 GATE-FULL 원장의 출하 기록)는 이 문서 변경을 병합한 뒤 실행한다.
+
+Go 1.27.4, `CGO_ENABLED=0`, `-trimpath`. native를 쓴 출하 검사는 Claude Code 2.1.332에서 실행했다.
 
 ## 출하 신원
 
 | 항목 | 값 |
 |---|---|
-| 태그 | 발행 후 기록 |
-| `clauduct.exe` | 발행 후 기록 |
-| `clauduct-probe.exe` | 발행 후 기록 |
-| `install.ps1` | 발행 후 기록 |
-| `uninstall.ps1` | 발행 후 기록 |
-| `SHA256SUMS` | 발행 후 기록 |
+| 태그 | `v0.6.19` → `865fe4e245032d71bc8472d49d66e6c02226a4f7` |
+| `clauduct.exe` | `df316cadcd2d2e2fe44f56170ff6af61a080a154dbb0f4a374b75b0fb38e3b76` |
+| `clauduct-probe.exe` | `3db4a57359afb19d7a8edb6400c974719edfad484e2d2285c6420ac4e3eb06aa` |
+| `install.ps1` | `8911dd3c6350d02a4490250734fd7362edb7fc1e40c87891916ecbc0633c6f55` |
+| `uninstall.ps1` | `a88d8f56719ee7ca7a199fd30214d8b74171a08c34c2d952cd60990b4d1ba295` |
+| `SHA256SUMS` | `62962600cc2d590f1f16fd18bb0a17c513912c6794030b82c1a9a3324ed1ab4e` |
 
 이 태그까지 `clauduct-probe.exe`를 `clauduct.exe`와 한 쌍으로 출하한다. 진단 도구의 출하 방식은 다음 릴리스에서 바뀔 수 있다. [#420](https://github.com/wotjr1649/Clauduct/issues/420).
 
@@ -126,4 +148,4 @@ v0.6.4–v0.6.16의 `--update`는 설치 뒤 `clauduct --dev --sync-settings`를
 - **복원한 background resident의 프로필 잠금 제한은 v0.6.19에도 남아 있다.** 수정은 보류했고 당분간 계획이 없다. 복원 resident와 `--bg` 관리는 best-effort 확장으로 이번 릴리스에서 시험하지 않았다. [#351](https://github.com/wotjr1649/Clauduct/issues/351).
 - **Agent teams는 이번 릴리스에서 시험하지 않았다.** teammate에게 보낸 두 번째 메시지의 전달과 재개 뒤 이전 reasoning의 재실림은 진단하지 않았고, 이 작업은 보류했다. [#329](https://github.com/wotjr1649/Clauduct/issues/329).
 - **확장 기능은 이번 릴리스에서 시험하지 않았다.** Agent View, `--bg`·resident·warm spare, Agent teams는 best-effort 확장이다. 이 기능의 이전 측정은 [호환성 문서](COMPATIBILITY.md#확장-기능의-시험-상태)에서 **현재 시험하지 않음 — 이전 실측 기록**이다. 현재 native와 이 빌드에서 다시 확인하지 않았다. 이 기능이 새 native에서 동작하지 않아도 출하를 막지 않는다. 자격증명 보호와 목적지 검사는 이 기능에도 같은 설계 불변식으로 적용한다.
-- 공통 제한은 [알려진 제한 원장](COMPATIBILITY.md#알려진-제한-원장-v0618-)에 있다. auto 모드 분류 요청 형식의 제한은 [v0.6.18 문서](RELEASE-v0.6.18.md#알려진-제한)와 같다.
+- 공통 제한은 [알려진 제한 원장](COMPATIBILITY.md#알려진-제한-원장-v0619-)에 있다. auto 모드 분류 요청 형식의 제한은 [v0.6.18 문서](RELEASE-v0.6.18.md#알려진-제한)와 같다.
